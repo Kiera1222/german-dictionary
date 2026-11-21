@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+data/*.u8
+data/*.sqlite
+data/*.sqlite-*
+data/*.gz
+data/*.tsv
+data/*.jsonl
+data/ko-src/

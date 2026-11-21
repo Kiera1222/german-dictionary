@@ -1,0 +1,7 @@
+{
+  "name": "german-dictionary",
+  "private": true,
+  "scripts": {
+    "dev": ".venv/bin/python server.py"
+  }
+}
