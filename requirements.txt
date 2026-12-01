@@ -1,2 +1,3 @@
 pyphen>=0.14
 pypinyin>=0.53
+zhconv>=1.4

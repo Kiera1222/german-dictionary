@@ -51,7 +51,7 @@ button { cursor: pointer; }
   display: flex;
   align-items: center;
   gap: 20px;
-  height: 78px;
+  height: 92px;
   padding: 0 28px;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
@@ -89,6 +89,8 @@ button { cursor: pointer; }
 }
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; }
 .brand-name { font-family: var(--sc); font-weight: 700; font-size: 20px; letter-spacing: 0.04em; }
+body.is-en .brand-name { font-family: var(--serif); letter-spacing: 0; }
+body.is-en .seal { font-family: var(--serif); font-size: 15px; letter-spacing: -0.03em; }
 .brand-sub { margin-top: 2px; color: var(--muted); font-size: 12px; letter-spacing: 0.08em; }
 
 .search {
@@ -140,7 +142,24 @@ button { cursor: pointer; }
 }
 .search-go:hover { background: var(--seal); }
 
-.langs { display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
+.lang-switch { display: flex; align-items: center; gap: 8px; }
+.gloss-toggle { display: flex; padding: 2px; border-radius: 10px; background: var(--paper-2); }
+.gloss-toggle button {
+  border: 0;
+  background: transparent;
+  height: 32px;
+  min-width: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+.gloss-toggle button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.gloss-toggle button:hover { color: var(--ink); }
+.gloss-toggle button[aria-pressed="true"]:hover { color: var(--paper); }
+.langs { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.lang-row { display: flex; gap: 2px; justify-content: flex-end; }
 .langs button {
   border: 0;
   background: transparent;
@@ -277,6 +296,8 @@ button { cursor: pointer; }
 }
 .hw.lex[lang="ko"], .hit-word[lang="ko"], .gloss-line[lang="ko"] { font-family: "Noto Sans KR", var(--sans); font-weight: 700; letter-spacing: 0; }
 .hw.lex[lang="ja"], .hit-word[lang="ja"], .gloss-line[lang="ja"] { font-family: "Noto Sans JP", var(--sans); font-weight: 700; letter-spacing: 0; }
+.hw.lex[lang="ru"], .hit-word[lang="ru"], .gloss-line[lang="ru"], .example-de[lang="ru"], .related-title[lang="ru"] { font-family: "Noto Sans", var(--sans); font-weight: 700; letter-spacing: 0; }
+.hw.lex[lang="ar"], .hit-word[lang="ar"], .gloss-line[lang="ar"], .example-de[lang="ar"], .related-title[lang="ar"] { font-family: "Noto Naskh Arabic", "Noto Sans Arabic", serif; font-weight: 700; letter-spacing: 0; line-height: 1.45; }
 .sense-zh.long { font-family: var(--sans); font-size: 18px; font-weight: 600; line-height: 1.65; }
 .hw.zh {
   font-family: var(--sc);
@@ -443,6 +464,8 @@ button { cursor: pointer; }
 .example-de { margin-top: 6px !important; color: var(--pine); font-family: var(--latin); font-size: 18px; line-height: 1.5; }
 .example-de[lang="ko"] { font-family: "Noto Sans KR", var(--sans); }
 .example-de[lang="ja"] { font-family: "Noto Sans JP", var(--sans); }
+.example-de[lang="ru"] { font-family: "Noto Sans", var(--sans); }
+.example-de[lang="ar"] { font-family: "Noto Naskh Arabic", serif; font-size: 22px; line-height: 1.6; }
 .example-audio { display: flex; flex-direction: column; gap: 6px; }
 mark { background: none; color: var(--seal); font-weight: 700; }
 

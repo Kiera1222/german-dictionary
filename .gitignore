@@ -7,4 +7,9 @@ data/*.sqlite-*
 data/*.gz
 data/*.tsv
 data/*.jsonl
+data/*.sqlite3
+data/wikdict/
 data/ko-src/
+ios/DerivedData/
+xcuserdata/
+*.xcuserstate

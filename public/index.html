@@ -8,7 +8,7 @@
   <link rel="icon" href="/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,620&family=Literata:ital,opsz,wght@0,7..72,460;1,7..72,460&family=Manrope:wght@400;500;600;700&family=Noto+Sans+JP:wght@500;700&family=Noto+Sans+KR:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,620&family=Literata:ital,opsz,wght@0,7..72,460;1,7..72,460&family=Manrope:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@500;700&family=Noto+Sans:wght@500;700&family=Noto+Sans+JP:wght@500;700&family=Noto+Sans+KR:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -32,13 +32,28 @@
       <button type="submit" class="search-go">查閱</button>
     </form>
     <div class="top-right">
+      <div class="lang-switch">
+      <div class="gloss-toggle" role="group" aria-label="全部字典的釋義語言">
+        <button type="button" data-gloss="zh" aria-pressed="true">漢</button>
+        <button type="button" data-gloss="en" aria-pressed="false">英</button>
+      </div>
       <nav class="langs" aria-label="字典">
-        <button type="button" data-lang="de" aria-pressed="true">德漢</button>
-        <button type="button" data-lang="fr" aria-pressed="false">法漢</button>
-        <button type="button" data-lang="es" aria-pressed="false">西漢</button>
-        <button type="button" data-lang="ko" aria-pressed="false">韓漢</button>
-        <button type="button" data-lang="ja" aria-pressed="false">日漢</button>
+        <div class="lang-row">
+          <button type="button" data-lang="de" aria-pressed="true">德</button>
+          <button type="button" data-lang="fr" aria-pressed="false">法</button>
+          <button type="button" data-lang="es" aria-pressed="false">西</button>
+          <button type="button" data-lang="ko" aria-pressed="false">韓</button>
+          <button type="button" data-lang="ja" aria-pressed="false">日</button>
+        </div>
+        <div class="lang-row">
+          <button type="button" data-lang="it" aria-pressed="false">意</button>
+          <button type="button" data-lang="pt" aria-pressed="false">葡</button>
+          <button type="button" data-lang="ru" aria-pressed="false">俄</button>
+          <button type="button" data-lang="ar" aria-pressed="false">阿</button>
+          <button type="button" data-lang="la" aria-pressed="false">拉</button>
+        </div>
       </nav>
+      </div>
       <button type="button" class="text-btn" id="saved-btn" aria-pressed="false">收藏</button>
     </div>
   </header>

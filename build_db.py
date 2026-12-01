@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import urllib.parse
 import urllib.request
 from collections import Counter
 from pathlib import Path
@@ -21,7 +22,26 @@ from dictlib import (
     norm_de,
     norm_py,
 )
-from languages import ES_ARTICLES, ES_STOP, FR_ARTICLES, FR_STOP, KO_STOP, fold_latin, kana_to_romaji, norm_ja, norm_ko
+from languages import (
+    AR_STOP,
+    ES_ARTICLES,
+    ES_STOP,
+    FR_ARTICLES,
+    FR_STOP,
+    IT_ARTICLES,
+    IT_STOP,
+    KO_STOP,
+    LA_STOP,
+    PT_ARTICLES,
+    PT_STOP,
+    RU_STOP,
+    fold_latin,
+    kana_to_romaji,
+    norm_ar,
+    norm_ja,
+    norm_ko,
+    norm_ru,
+)
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
@@ -548,7 +568,10 @@ def store_records(db_path: Path, records, meta: dict, norm, prefer_lower: bool =
                 stat.n += 1
                 stat.forms[part["text"]] += 1
                 stat.pos[sense["pos"]] += 1
-                stat.words[(traditional, simplified)] += 5 if sense["ex"] else 1
+                weight = sense.get("rank")
+                if not isinstance(weight, int) or weight <= 0:
+                    weight = 5 if sense["ex"] else 1
+                stat.words[(traditional, simplified)] += weight
         folded = norm(" ".join(fts_bits))
         if folded:
             fts_rows.append((folded, str(entry_id)))
@@ -699,6 +722,207 @@ def japanese_records():
                 yield gloss, gloss, pinyin, norm_py(pinyin), [sense]
 
 
+_POS_FROM_LABEL = {
+    "名詞": "noun", "名词": "noun",
+    "動詞": "verb", "动词": "verb",
+    "形容詞": "adj", "形容词": "adj",
+    "副詞": "adv", "副词": "adv",
+    "介詞": "prep", "介词": "prep",
+    "連詞": "conj", "连词": "conj",
+    "代詞": "pron", "代词": "pron",
+    "數詞": "num", "数词": "num",
+    "量詞": "mw", "量词": "mw",
+    "感嘆詞": "intj", "叹词": "intj",
+    "短語": "phrase", "短语": "phrase",
+    "專有名詞": "name", "专有名词": "name",
+    "前綴": "prefix", "前缀": "prefix",
+    "釋義": "noun", "释义": "noun",
+}
+
+
+def chinese_head(text: str) -> str:
+    text = urllib.parse.unquote(text or "").strip()
+    text = re.split(r"[/／|]", text)[0].strip()
+    chars = re.findall(r"[\u3400-\u9fff]", text)
+    if not chars or len(chars) > 8:
+        return ""
+    compact = re.sub(r"\s+", "", text)
+    if len(chars) < len(compact) - 1:
+        return ""
+    return "".join(chars)
+
+
+def foreign_parts(text: str, norm, articles: set[str], stop: set[str], script: str) -> list[tuple[str, str]]:
+    found = []
+    seen: set[str] = set()
+    for raw in (text or "").split("|"):
+        piece = raw.strip().strip("!?.…\"'„“”‚‘’«»()（）")
+        piece = piece.replace("'", "").replace("’", "").replace("ʼ", "")
+        piece = re.sub(r"\([^)]*\)", " ", piece)
+        piece = re.sub(r"（[^）]*）", " ", piece)
+        piece = re.sub(r"\s+", " ", piece).strip(" ,;/").strip("-‐‑–—")
+        if not piece or re.search(r"[.?!…:/\\]", piece) or any(char.isdigit() for char in piece):
+            continue
+        words = piece.split()
+        if len(words) >= 2 and norm(words[0]) in articles:
+            words = words[1:]
+            piece = " ".join(words)
+        if not words or len(words) > 4:
+            continue
+        key = norm(piece)
+        minimum = 1 if script in {"hangul", "japanese"} else 2
+        if not key or len(key) < minimum or len(key) > 48 or key in stop or key in seen:
+            continue
+        if script == "latin" and not re.search(r"[a-z]", key):
+            continue
+        if script == "hangul" and not re.search(r"[\uac00-\ud7af]", key):
+            continue
+        if script == "japanese" and not re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", key):
+            continue
+        if script == "cyrillic" and (len(key) < 3 or not re.search(r"[\u0400-\u04ff]", key)):
+            continue
+        if script == "arabic" and not re.search(r"[\u0621-\u064a]", key):
+            continue
+        seen.add(key)
+        found.append((piece, key))
+        if len(found) >= 8:
+            break
+    return found
+
+
+def pack_bilingual(rows, english: bool = False) -> list[tuple]:
+    zhconv = None
+    if not english:
+        try:
+            import zhconv as zhconv_mod
+        except ImportError as exc:
+            raise SystemExit("需要 zhconv 才能把詞目轉成繁體。請在 .venv 執行 pip install zhconv") from exc
+        zhconv = zhconv_mod
+    by_word: dict[str, dict] = {}
+    for foreign, key, pos, gloss, score in rows:
+        if english:
+            traditional = gloss.strip()
+            simplified = traditional.casefold()
+            group = simplified
+        else:
+            traditional = zhconv.convert(gloss, "zh-hant")
+            simplified = zhconv.convert(gloss, "zh-hans")
+            group = traditional
+        bucket = by_word.setdefault(group, {"traditional": traditional, "simplified": simplified, "senses": {}, "rank": 1})
+        bucket["rank"] = max(bucket["rank"], score)
+        parts = bucket["senses"].setdefault(pos or "none", {})
+        parts.setdefault(key, foreign)
+    packed = []
+    for bucket in by_word.values():
+        traditional = bucket["traditional"]
+        simplified = bucket["simplified"]
+        senses = bucket["senses"]
+        pinyin = "" if english else example_pinyin(simplified or traditional)
+        sense_list = []
+        for pos, parts in senses.items():
+            items = [{"text": text, "key": key} for key, text in list(parts.items())[:8]]
+            if items:
+                sense_list.append({"pos": pos, "dom": [], "note": [], "ue": 0, "parts": items, "ex": [], "rank": bucket["rank"]})
+        if sense_list:
+            packed.append((traditional, simplified, pinyin, norm_py(pinyin), sense_list))
+    return packed
+
+
+def wikdict_rows(code: str, norm, articles: set[str], stop: set[str], script: str):
+    path = DATA / "wikdict" / f"zh-{code}.sqlite3"
+    if not path.exists():
+        raise SystemExit(f"缺少 {path}")
+    conn = sqlite3.connect(path)
+    label = re.compile(r"__([^_]+)__")
+    query = "SELECT written_rep, trans_list, lexentry, score FROM translation ORDER BY COALESCE(score, 0) DESC"
+    for written, trans_list, lexentry, score in conn.execute(query):
+        pieces = [piece.strip() for piece in (trans_list or "").split("|") if piece.strip()]
+        if script == "cyrillic" and len(pieces) > 3:
+            continue
+        chinese = chinese_head(written or "")
+        if not chinese:
+            continue
+        try:
+            rank = max(1, int(round(float(score or 0))))
+        except (TypeError, ValueError):
+            rank = 1
+        match = label.search(lexentry or "")
+        pos = _POS_FROM_LABEL.get(match.group(1), "none") if match else "none"
+        for text, key in foreign_parts(trans_list or "", norm, articles, stop, script):
+            yield text, key, pos, chinese, rank
+    conn.close()
+
+
+def arabic_rows():
+    path = DATA / "kaikki-en.jsonl.gz"
+    if not path.exists():
+        raise SystemExit(f"缺少 {path}")
+    import gzip
+
+    def heads(word: str) -> list[str]:
+        word = re.sub(r"\([^)]*\)", " ", word or "")
+        word = re.sub(r"（[^）]*）", " ", word)
+        found = []
+        for part in re.split(r"[/,;；、]", word):
+            head = chinese_head(part)
+            if head and head not in found:
+                found.append(head)
+            if len(found) >= 3:
+                break
+        return found
+
+    def arabic_word(word: str) -> str:
+        word = re.sub(r"\([^)]*\)", " ", word or "")
+        word = re.split(r"[,;，；/]", word)[0].strip()
+        if not word or len(word) > 32 or not re.search(r"[\u0600-\u06ff]", word):
+            return ""
+        if re.search(r"[A-Za-z\u3400-\u9fff]", word):
+            return ""
+        return word
+
+    with gzip.open(path, "rt", encoding="utf-8") as handle:
+        for index, line in enumerate(handle, start=1):
+            if index % 250000 == 0:
+                print(f"  已掃描 {index:,} 條英文詞目", flush=True)
+            if '"code": "ar"' not in line or '"code": "zh"' not in line and '"code": "cmn"' not in line:
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            buckets = []
+            if obj.get("translations"):
+                buckets.append(obj["translations"])
+            for sense in obj.get("senses") or []:
+                if sense.get("translations"):
+                    buckets.append(sense["translations"])
+            for bucket in buckets:
+                chinese: list[str] = []
+                arabic: list[str] = []
+                for item in bucket:
+                    if not isinstance(item, dict):
+                        continue
+                    tags = " ".join(str(tag) for tag in (item.get("tags") or []))
+                    if "translit" in tags.lower():
+                        continue
+                    code = (item.get("code") or "").lower()
+                    word = item.get("word") or ""
+                    if code in {"zh", "cmn", "zh-hant", "zh-hans"}:
+                        chinese.extend(heads(word))
+                    elif code == "ar":
+                        head = arabic_word(word)
+                        if head:
+                            arabic.append(head)
+                seen_ar: set[str] = set()
+                for foreign in arabic[:4]:
+                    key = norm_ar(foreign)
+                    if not key or key in AR_STOP or key in seen_ar or len(key) < 2:
+                        continue
+                    seen_ar.add(key)
+                    for gloss in chinese[:3]:
+                        yield foreign, key, "noun", gloss, 1
+
+
 def build_lang(lang: str) -> None:
     global _PROFILE
     if lang == "fr":
@@ -717,6 +941,51 @@ def build_lang(lang: str) -> None:
             cedict_records(DATA / "cedict_es.u8"),
             {"updated": "2026-08-07", "source": "CC-CEDICT 西班牙文", "license": "CC BY-SA 4.0", "url": "https://github.com/jmjm93/cedict-translations"},
             fold_latin,
+            True,
+        )
+    elif lang == "it":
+        _PROFILE = None
+        store_records(
+            DATA / "it.sqlite",
+            pack_bilingual(wikdict_rows("it", fold_latin, IT_ARTICLES, IT_STOP, "latin")),
+            {"updated": "2026-06-23", "source": "WikDict／維基詞典", "license": "CC BY-SA 4.0", "url": "https://www.wikdict.com/"},
+            fold_latin,
+            True,
+        )
+    elif lang == "pt":
+        _PROFILE = None
+        store_records(
+            DATA / "pt.sqlite",
+            pack_bilingual(wikdict_rows("pt", fold_latin, PT_ARTICLES, PT_STOP, "latin")),
+            {"updated": "2026-06-23", "source": "WikDict／維基詞典", "license": "CC BY-SA 4.0", "url": "https://www.wikdict.com/"},
+            fold_latin,
+            True,
+        )
+    elif lang == "ru":
+        _PROFILE = None
+        store_records(
+            DATA / "ru.sqlite",
+            pack_bilingual(wikdict_rows("ru", norm_ru, set(), RU_STOP, "cyrillic")),
+            {"updated": "2026-06-23", "source": "WikDict／維基詞典", "license": "CC BY-SA 4.0", "url": "https://www.wikdict.com/"},
+            norm_ru,
+            True,
+        )
+    elif lang == "la":
+        _PROFILE = None
+        store_records(
+            DATA / "la.sqlite",
+            pack_bilingual(wikdict_rows("la", fold_latin, set(), LA_STOP, "latin")),
+            {"updated": "2026-06-23", "source": "WikDict／維基詞典", "license": "CC BY-SA 4.0", "url": "https://www.wikdict.com/"},
+            fold_latin,
+            True,
+        )
+    elif lang == "ar":
+        _PROFILE = None
+        store_records(
+            DATA / "ar.sqlite",
+            pack_bilingual(arabic_rows()),
+            {"updated": "2026-10-30", "source": "英文維基詞典的中阿對譯", "license": "CC BY-SA 4.0", "url": "https://kaikki.org/dictionary/English/"},
+            norm_ar,
             True,
         )
     elif lang == "ko":
@@ -742,10 +1011,116 @@ def build_lang(lang: str) -> None:
     _PROFILE = None
 
 
+EN_POS = {
+    "noun": "noun", "verb": "verb", "adj": "adj", "adv": "adv", "prep": "prep",
+    "conj": "conj", "pron": "pron", "name": "name", "phrase": "phrase", "intj": "intj",
+    "num": "num", "particle": "other", "det": "other", "article": "other",
+}
+EN_PROFILE = {
+    "de": (norm_de, ARTICLES, STOPWORDS, "latin"),
+    "fr": (fold_latin, FR_ARTICLES, FR_STOP, "latin"),
+    "es": (fold_latin, ES_ARTICLES, ES_STOP, "latin"),
+    "it": (fold_latin, IT_ARTICLES, IT_STOP, "latin"),
+    "pt": (fold_latin, PT_ARTICLES, PT_STOP, "latin"),
+    "ru": (norm_ru, set(), RU_STOP, "cyrillic"),
+    "ar": (norm_ar, set(), AR_STOP, "arabic"),
+    "la": (fold_latin, set(), LA_STOP, "latin"),
+    "ko": (norm_ko, set(), KO_STOP, "hangul"),
+    "ja": (norm_ja, set(), set(), "japanese"),
+}
+EN_META = {"updated": "2026-10-30", "source": "英文維基詞典", "license": "CC BY-SA 4.0", "url": "https://kaikki.org/dictionary/English/"}
+
+
+def english_gloss(word: str) -> str:
+    word = re.sub(r"\([^)]*\)", " ", word or "")
+    word = re.sub(r"（[^）]*）", " ", word)
+    word = re.split(r"[,;，；]", word)[0]
+    word = re.sub(r"\s+", " ", word).strip(" .,:;/'\"-")
+    if not word or len(word) > 40 or any(char.isdigit() for char in word):
+        return ""
+    if not re.search(r"[A-Za-z]", word):
+        return ""
+    if re.search(r"[\u3400-\u9fff\u0400-\u04ff\u0600-\u06ff\u3040-\u30ff\uac00-\ud7af]", word):
+        return ""
+    if len(word.split()) > 4:
+        return ""
+    return word
+
+
+def english_rows(langs: list[str]):
+    path = DATA / "kaikki-en.jsonl.gz"
+    if not path.exists():
+        raise SystemExit(f"缺少 {path}")
+    import gzip
+
+    found = {code: [] for code in langs}
+    needles = tuple(f'"code": "{code}"' for code in langs)
+    with gzip.open(path, "rt", encoding="utf-8") as handle:
+        for index, line in enumerate(handle, start=1):
+            if index % 250000 == 0:
+                print(f"  已掃描 {index:,} 條英文詞目", flush=True)
+            if not any(needle in line for needle in needles):
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            gloss = english_gloss(obj.get("word") or "")
+            if not gloss:
+                continue
+            pos = EN_POS.get(obj.get("pos") or "", "none")
+            rank = max(1, 48 - len(gloss))
+            buckets = []
+            if obj.get("translations"):
+                buckets.append(obj["translations"])
+            for sense in obj.get("senses") or []:
+                if sense.get("translations"):
+                    buckets.append(sense["translations"])
+            for bucket in buckets:
+                grouped: dict[str, list[str]] = {code: [] for code in langs}
+                for item in bucket:
+                    if not isinstance(item, dict):
+                        continue
+                    tags = " ".join(str(tag) for tag in (item.get("tags") or []))
+                    if "translit" in tags.lower():
+                        continue
+                    code = (item.get("code") or "").lower()
+                    if code not in grouped:
+                        continue
+                    word = item.get("word") or ""
+                    if word:
+                        grouped[code].append(word)
+                for code, words in grouped.items():
+                    if not words:
+                        continue
+                    norm, articles, stop, script = EN_PROFILE[code]
+                    text = " | ".join(words[:6])
+                    for foreign, key in foreign_parts(text, norm, articles, stop, script):
+                        found[code].append((foreign, key, pos, gloss, rank))
+    return found
+
+
+def build_english(langs: list[str] | None = None) -> None:
+    global _PROFILE
+    selected = langs or list(EN_PROFILE)
+    unknown = [code for code in selected if code not in EN_PROFILE]
+    if unknown:
+        raise SystemExit(f"未知語言 {' '.join(unknown)}")
+    print("正在從英文維基詞典取出各語言對譯…")
+    rows = english_rows(selected)
+    _PROFILE = None
+    for code in selected:
+        norm = EN_PROFILE[code][0]
+        store_records(DATA / f"en-{code}.sqlite", pack_bilingual(rows[code], english=True), EN_META, norm, True)
+        rows[code] = []
+
+
 if __name__ == "__main__":
     import sys
 
-    if len(sys.argv) > 1:
+    if len(sys.argv) > 1 and sys.argv[1] == "--english":
+        build_english(sys.argv[2:] or None)
+    elif len(sys.argv) > 1:
         for code in sys.argv[1:]:
             build_lang(code)
     else:

@@ -24,6 +24,7 @@ DB = DATA / "dictionary.sqlite"
 HOST = "127.0.0.1"
 PORT = 8765
 _LANG = contextvars.ContextVar("dict_lang", default="de")
+_GLOSS = contextvars.ContextVar("dict_gloss", default="zh")
 
 TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -39,8 +40,14 @@ def active() -> str:
     return lang if lang in LANGS else "de"
 
 
+def gloss() -> str:
+    return "en" if _GLOSS.get() == "en" else "zh"
+
+
 def db_path(lang: str | None = None) -> Path:
     lang = lang or active()
+    if gloss() == "en":
+        return DATA / f"en-{lang}.sqlite"
     if lang == "de":
         return DB
     return DATA / f"{lang}.sqlite"
@@ -69,8 +76,11 @@ def ensure_db(lang: str | None = None) -> None:
     lang = lang or active()
     if ready(lang):
         return
-    print(f"正在匯入{LANGS[lang]['name']}，第一次需要稍等…")
-    if lang == "de":
+    target = "英" if gloss() == "en" else "漢"
+    print(f"正在匯入{LANGS[lang]['seal']}{target}字典，第一次需要稍等…")
+    if gloss() == "en":
+        subprocess.check_call([sys.executable, str(ROOT / "build_db.py"), "--english", lang])
+    elif lang == "de":
         subprocess.check_call([sys.executable, str(ROOT / "build_db.py")])
     else:
         subprocess.check_call([sys.executable, str(ROOT / "build_db.py"), lang])
@@ -96,6 +106,7 @@ def expand_sense(sense: dict) -> dict:
             if part.get("text")
         ],
         "examples": sense.get("ex") or [],
+        "rank": sense.get("rank") or 0,
     }
 
 
@@ -239,6 +250,14 @@ def has_kana(text: str) -> bool:
     return bool(re.search(r"[\u3040-\u30ff]", text))
 
 
+def has_cyrillic(text: str) -> bool:
+    return bool(re.search(r"[\u0400-\u04ff]", text))
+
+
+def has_arabic(text: str) -> bool:
+    return bool(re.search(r"[\u0600-\u06ff]", text))
+
+
 def search(query: str) -> dict:
     query = query.strip()[:80]
     payload = {"query": query, "lemmas": [], "entries": [], "pinyin": [], "fulltext": []}
@@ -252,8 +271,18 @@ def search(query: str) -> dict:
         if has_kana(query) and lang == "ja":
             payload["lemmas"] = search_lemmas(conn, norm_ja(query))
             return payload
+        if has_cyrillic(query) and lang == "ru":
+            payload["lemmas"] = search_lemmas(conn, norm_foreign(lang, query))
+            return payload
+        if has_arabic(query) and lang == "ar":
+            payload["lemmas"] = search_lemmas(conn, norm_foreign(lang, query))
+            return payload
         if has_cjk(query):
             text = cjk_only(query)
+            if gloss() == "en":
+                if lang in {"ja", "ko"}:
+                    payload["lemmas"] = search_lemmas(conn, norm_foreign(lang, text))
+                return payload
             payload["entries"] = merge_entries(
                 [
                     search_column(conn, "simplified", text, 40),
@@ -266,10 +295,13 @@ def search(query: str) -> dict:
             return payload
         key = norm_foreign(lang, query)
         payload["lemmas"] = search_lemmas(conn, key)
-        py = norm_py(query)
-        if is_pinyin(query) and lang != "ja":
-            payload["pinyin"] = search_column(conn, "pinyin_plain", py, 16)
-        if not payload["lemmas"] and len(key) >= 3:
+        if gloss() == "en":
+            payload["entries"] = search_column(conn, "simplified", query.casefold(), 40)
+        else:
+            py = norm_py(query)
+            if is_pinyin(query) and lang != "ja":
+                payload["pinyin"] = search_column(conn, "pinyin_plain", py, 16)
+        if not payload["lemmas"] and not payload["entries"] and len(key) >= 3:
             payload["fulltext"] = search_fulltext(conn, key)
     return payload
 
@@ -320,7 +352,8 @@ def lemma_article(query: str) -> dict | None:
             FROM lemmas l
             JOIN entries e ON e.id = l.entry_id
             WHERE l.lemma_key = ?
-            ORDER BY l.is_primary DESC,
+            ORDER BY CAST(json_extract(e.senses_json, '$[0].rank') AS REAL) DESC,
+                     l.is_primary DESC,
                      CASE
                        WHEN length(e.simplified) BETWEEN 2 AND 4 THEN 0
                        WHEN length(e.simplified) = 1 THEN 2
@@ -375,6 +408,7 @@ def lemma_article(query: str) -> dict | None:
             "unverified": sense["unverified"],
             "parts": sense["parts"],
             "examples": sense["examples"],
+            "rank": sense.get("rank") or 0,
         }
         pos_id = row["pos_id"] or sense["pos"]["id"]
         grouped.setdefault(pos_id, []).append(item)
@@ -385,6 +419,7 @@ def lemma_article(query: str) -> dict | None:
         items = grouped.get(pos_id)
         if items:
             groups.append({"pos": pos_info(pos_id), "items": items})
+    groups.sort(key=lambda group: -max((item.get("rank") or 0) for item in group["items"]))
 
     related = []
     for row in related_rows:
@@ -562,14 +597,18 @@ def chinese_article(entry_id: int) -> dict | None:
 def meta() -> dict:
     lang = active()
     info = LANGS[lang]
+    target = "英" if gloss() == "en" else "漢"
+    gloss_name = "英文" if gloss() == "en" else "中文"
+    native = info["sub"].split(" · ")[0]
     with connect() as conn:
         rows = conn.execute("SELECT key, value FROM meta").fetchall()
     data = {row["key"]: row["value"] for row in rows}
     return {
         "lang": lang,
-        "name": info["name"],
+        "gloss": gloss(),
+        "name": f"{info['seal']}{target}字典",
         "foreign": info["foreign"],
-        "sub": info["sub"],
+        "sub": f"{native} · {gloss_name}",
         "seal": info["seal"],
         "speech": info["speech"],
         "entries": int(data.get("entries") or 0),
@@ -627,6 +666,7 @@ class Handler(BaseHTTPRequestHandler):
         if lang not in LANGS:
             lang = "de"
         token = _LANG.set(lang)
+        gloss_token = _GLOSS.set("en" if params.get("gloss", ["zh"])[0] == "en" else "zh")
         try:
             if parsed.path == "/api/languages":
                 self.send_json({"languages": [{"id": code, **{key: LANGS[code][key] for key in ("name", "foreign", "sub", "seal", "speech")}} for code in ORDER]})
@@ -652,7 +692,7 @@ class Handler(BaseHTTPRequestHandler):
             if parsed.path == "/api/examples":
                 query = params.get("q", [""])[0]
                 side = params.get("side", [""])[0]
-                self.send_json({"query": query, "examples": examples_for(query, lang, side), "source": "Tatoeba", "license": "CC BY 2.0 FR"})
+                self.send_json({"query": query, "examples": examples_for(query, lang, side, gloss()), "source": "Tatoeba", "license": "CC BY 2.0 FR"})
                 return
             if parsed.path == "/api/web":
                 self.send_json(explain(params.get("q", [""])[0], lang))
@@ -674,6 +714,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         finally:
             _LANG.reset(token)
+            _GLOSS.reset(gloss_token)
 
         path = static_file(parsed.path)
         if path is None:

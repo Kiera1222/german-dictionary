@@ -13,11 +13,49 @@ const railEl = document.getElementById("rail");
 const toastEl = document.getElementById("toast");
 
 const LANGS = {
-  de: { name: "德漢字典", foreign: "德文", sub: "Deutsch · 中文", seal: "德", speech: "de-DE", html: "de" },
-  fr: { name: "法漢字典", foreign: "法文", sub: "Français · 中文", seal: "法", speech: "fr-FR", html: "fr" },
-  es: { name: "西漢字典", foreign: "西班牙文", sub: "Español · 中文", seal: "西", speech: "es-ES", html: "es" },
-  ko: { name: "韓漢字典", foreign: "韓文", sub: "한국어 · 中文", seal: "韓", speech: "ko-KR", html: "ko" },
-  ja: { name: "日漢字典", foreign: "日文", sub: "日本語 · 中文", seal: "日", speech: "ja-JP", html: "ja" },
+  de: { name: "德漢字典", foreign: "德文", english: "German", code: "De", sub: "Deutsch · 中文", seal: "德", speech: "de-DE", html: "de" },
+  fr: { name: "法漢字典", foreign: "法文", english: "French", code: "Fr", sub: "Français · 中文", seal: "法", speech: "fr-FR", html: "fr" },
+  es: { name: "西漢字典", foreign: "西班牙文", english: "Spanish", code: "Es", sub: "Español · 中文", seal: "西", speech: "es-ES", html: "es" },
+  it: { name: "意漢字典", foreign: "義大利文", english: "Italian", code: "It", sub: "Italiano · 中文", seal: "意", speech: "it-IT", html: "it" },
+  pt: { name: "葡漢字典", foreign: "葡萄牙文", english: "Portuguese", code: "Pt", sub: "Português · 中文", seal: "葡", speech: "pt-PT", html: "pt" },
+  ru: { name: "俄漢字典", foreign: "俄文", english: "Russian", code: "Ru", sub: "Русский · 中文", seal: "俄", speech: "ru-RU", html: "ru" },
+  ar: { name: "阿漢字典", foreign: "阿拉伯文", english: "Arabic", code: "Ar", sub: "العربية · 中文", seal: "阿", speech: "ar-SA", html: "ar" },
+  la: { name: "拉漢字典", foreign: "拉丁文", english: "Latin", code: "La", sub: "Latina · 中文", seal: "拉", speech: "la", html: "la" },
+  ko: { name: "韓漢字典", foreign: "韓文", english: "Korean", code: "Ko", sub: "한국어 · 中文", seal: "韓", speech: "ko-KR", html: "ko" },
+  ja: { name: "日漢字典", foreign: "日文", english: "Japanese", code: "Ja", sub: "日本語 · 中文", seal: "日", speech: "ja-JP", html: "ja" },
+};
+
+const SOURCE_EN = {
+  "HanDeDict": "HanDeDict",
+  "CFDICT": "CFDICT",
+  "CC-CEDICT 西班牙文": "Spanish CC-CEDICT",
+  "WikDict／維基詞典": "WikDict",
+  "英文維基詞典的中阿對譯": "English Wiktionary",
+  "CC-CEDICT 韓文對照": "Korean CC-CEDICT",
+  "中文維基詞典": "Chinese Wiktionary",
+  "英文維基詞典": "English Wiktionary",
+  "中文維基百科": "Chinese Wikipedia",
+  "英文維基百科": "English Wikipedia",
+  "德文維基百科": "German Wikipedia",
+  "德文維基詞典": "German Wiktionary",
+  "法文維基百科": "French Wikipedia",
+  "法文維基詞典": "French Wiktionary",
+  "西班牙文維基百科": "Spanish Wikipedia",
+  "西班牙文維基詞典": "Spanish Wiktionary",
+  "韓文維基百科": "Korean Wikipedia",
+  "韓文維基詞典": "Korean Wiktionary",
+  "日文維基百科": "Japanese Wikipedia",
+  "日文維基詞典": "Japanese Wiktionary",
+  "義大利文維基百科": "Italian Wikipedia",
+  "義大利文維基詞典": "Italian Wiktionary",
+  "葡萄牙文維基百科": "Portuguese Wikipedia",
+  "葡萄牙文維基詞典": "Portuguese Wiktionary",
+  "俄文維基百科": "Russian Wikipedia",
+  "俄文維基詞典": "Russian Wiktionary",
+  "阿拉伯文維基百科": "Arabic Wikipedia",
+  "阿拉伯文維基詞典": "Arabic Wiktionary",
+  "拉丁文維基百科": "Latin Wikipedia",
+  "拉丁文維基詞典": "Latin Wiktionary",
 };
 
 function initialLang() {
@@ -27,8 +65,15 @@ function initialLang() {
   return LANGS[saved] ? saved : "de";
 }
 
+function initialGloss() {
+  const fromUrl = new URLSearchParams(location.search).get("gloss");
+  if (fromUrl === "en" || fromUrl === "zh") return fromUrl;
+  return localStorage.getItem("dict-gloss") === "en" ? "en" : "zh";
+}
+
 const state = {
   lang: initialLang(),
+  gloss: initialGloss(),
   tab: "search",
   results: null,
   entry: null,
@@ -39,17 +84,66 @@ const state = {
   meta: null,
 };
 
+function englishUI() {
+  return state.gloss === "en";
+}
+
+function t(zh, en) {
+  return englishUI() ? en : zh;
+}
+
+function sourceLabel(source) {
+  if (!englishUI()) return source || "";
+  return SOURCE_EN[source] || source || "";
+}
+
+function posText(pos) {
+  if (!pos) return "";
+  return englishUI() ? (pos.en || pos.zh || "") : (pos.zh || "");
+}
+
+function savedLabel() {
+  const count = state.bookmarks.length;
+  const name = t("收藏", "Saved");
+  return count ? `${name} ${count}` : name;
+}
+
 function langInfo() {
-  return LANGS[state.lang] || LANGS.de;
+  const info = LANGS[state.lang] || LANGS.de;
+  const english = englishUI();
+  const native = info.sub.split(" · ")[0];
+  return {
+    ...info,
+    short: english ? info.code : info.seal,
+    name: english ? `${info.english}–English` : `${info.seal}漢字典`,
+    sub: `${native} · ${english ? "English" : "中文"}`,
+    foreign: english ? info.english : info.foreign,
+    glossName: english ? "English" : "中文",
+  };
+}
+
+function scriptAttrs(htmlLang) {
+  const dir = htmlLang === "ar" ? ' dir="rtl"' : "";
+  return `lang="${htmlLang}"${dir}`;
 }
 
 function withLang(url) {
   const join = url.includes("?") ? "&" : "?";
-  return `${url}${join}lang=${encodeURIComponent(state.lang)}`;
+  const gloss = state.gloss === "en" ? "&gloss=en" : "";
+  return `${url}${join}lang=${encodeURIComponent(state.lang)}${gloss}`;
 }
 
 function storeKey(name) {
-  return `dict-${state.lang}-${name}`;
+  const gloss = state.gloss === "en" ? "en-" : "";
+  return `dict-${state.lang}-${gloss}${name}`;
+}
+
+function homePath() {
+  const params = new URLSearchParams();
+  if (state.lang !== "de") params.set("lang", state.lang);
+  if (state.gloss === "en") params.set("gloss", "en");
+  const query = params.toString();
+  return query ? `/?${query}` : "/";
 }
 
 let seq = 0;
@@ -104,17 +198,44 @@ function loadStores() {
 
 function applyChrome() {
   const info = langInfo();
+  const english = englishUI();
+  document.documentElement.lang = english ? "en" : "zh-Hant";
+  document.body.classList.toggle("is-en", english);
   document.querySelector(".brand-name").textContent = info.name;
   document.querySelector(".brand-sub").textContent = info.sub;
-  document.querySelector(".seal").textContent = info.seal;
-  const hint = `搜尋${info.foreign}、中文或拼音`;
+  document.querySelector(".seal").textContent = info.short;
+  const hint = english ? `Search ${info.foreign} or English` : `搜尋${info.foreign}、中文或拼音`;
   input.placeholder = hint;
   const label = document.querySelector("label[for='q']");
   if (label) label.textContent = hint;
+  const searchGo = document.querySelector(".search-go");
+  if (searchGo) searchGo.textContent = t("查閱", "Search");
+  const clear = document.getElementById("clear");
+  if (clear) clear.setAttribute("aria-label", t("清除", "Clear"));
   for (const button of document.querySelectorAll(".langs [data-lang]")) {
+    const lang = LANGS[button.dataset.lang];
+    if (lang) button.textContent = english ? lang.code : lang.seal;
     button.setAttribute("aria-pressed", button.dataset.lang === state.lang ? "true" : "false");
   }
+  const glossNames = { zh: t("漢", "Zh"), en: t("英", "En") };
+  for (const button of document.querySelectorAll(".gloss-toggle [data-gloss]")) {
+    button.textContent = glossNames[button.dataset.gloss] || button.textContent;
+    button.setAttribute("aria-pressed", button.dataset.gloss === state.gloss ? "true" : "false");
+  }
+  document.querySelector(".gloss-toggle")?.setAttribute("aria-label", t("全部字典的釋義語言", "Gloss language for every dictionary"));
+  document.querySelector(".langs")?.setAttribute("aria-label", t("字典", "Dictionaries"));
+  indexEl?.setAttribute("aria-label", t("詞目", "Entries"));
+  railEl?.setAttribute("aria-label", t("相關詞與筆記", "Related words and notes"));
+  const saved = document.getElementById("saved-btn");
+  if (saved) saved.textContent = savedLabel();
+  for (const button of document.querySelectorAll("#viewer [data-act='close-photo']")) {
+    if (button.classList.contains("viewer-backdrop")) button.setAttribute("aria-label", t("關閉", "Close"));
+    else button.textContent = t("關閉", "Close");
+  }
+  const viewerLink = document.getElementById("viewer-link");
+  if (viewerLink) viewerLink.textContent = t("開啟來源", "Open source");
   localStorage.setItem("dict-lang", state.lang);
+  localStorage.setItem("dict-gloss", state.gloss);
   if (!state.entry) document.title = info.name;
 }
 
@@ -129,7 +250,7 @@ function esc(value) {
 }
 
 function num(value) {
-  return Number(value || 0).toLocaleString("zh-Hant");
+  return Number(value || 0).toLocaleString(englishUI() ? "en-US" : "zh-Hant");
 }
 
 async function api(url) {
@@ -147,7 +268,7 @@ function zhOf(traditional, simplified) {
 }
 
 function zhLang() {
-  return "zh-TW";
+  return state.gloss === "en" ? "en-US" : "zh-TW";
 }
 
 function showPy(pinyin) {
@@ -221,6 +342,8 @@ function writeUrl(path, push) {
   const url = new URL(path, location.origin);
   if (state.lang !== "de") url.searchParams.set("lang", state.lang);
   else url.searchParams.delete("lang");
+  if (state.gloss === "en") url.searchParams.set("gloss", "en");
+  else url.searchParams.delete("gloss");
   const next = url.pathname + url.search;
   const here = location.pathname + location.search;
   if (here === next) return;
@@ -283,7 +406,7 @@ function markGerman(text, needle) {
 
 function speak(text, lang, button) {
   if (!text || !window.speechSynthesis) {
-    toast("這個瀏覽器沒有語音合成");
+    toast(t("這個瀏覽器沒有語音合成", "This browser cannot speak"));
     return;
   }
   const same = speakingBtn === button && button?.classList.contains("is-speaking");
@@ -319,7 +442,7 @@ function plainText(entry) {
     lines.push(entry.title);
     if (entry.syllables && entry.syllables !== entry.title) lines.push(entry.syllables);
     for (const group of entry.groups || []) {
-      lines.push("", group.pos.zh);
+      lines.push("", posText(group.pos));
       group.items.forEach((item, index) => {
         lines.push(`${index + 1}. ${zhOf(item.traditional, item.simplified)}  ${item.pinyin}`);
       });
@@ -327,14 +450,14 @@ function plainText(entry) {
   } else {
     lines.push(zhOf(entry.traditional, entry.simplified), entry.pinyin);
     for (const group of entry.groups || []) {
-      lines.push("", group.pos.zh);
+      lines.push("", posText(group.pos));
       group.items.forEach((item, index) => {
         lines.push(`${index + 1}. ${item.parts.map((part) => part.text).join(", ")}`);
       });
     }
   }
   if (entry.examples?.length) {
-    lines.push("", "例句");
+    lines.push("", t("例句", "Examples"));
     for (const example of entry.examples) {
       const chinese = zhOf(example.traditional, example.simplified);
       if (chinese) lines.push(chinese);
@@ -345,12 +468,12 @@ function plainText(entry) {
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-async function copyText(text, message = "已複製") {
+async function copyText(text, message) {
   try {
     await navigator.clipboard.writeText(text);
-    toast(message);
+    toast(message || t("已複製", "Copied"));
   } catch {
-    toast("無法複製");
+    toast(t("無法複製", "Could not copy"));
   }
 }
 
@@ -384,7 +507,7 @@ async function showWeb(query, token, { remember = false } = {}) {
   state.current = { kind: "web", q: query };
   document.title = `${query} · ${langInfo().name}`;
   renderIndex();
-  stageEl.innerHTML = `<div class="welcome"><p class="kicker"><span>線上釋義</span><span class="en">Web</span></p><h1 class="welcome-title">${esc(query)}</h1><p class="lede">詞庫沒有這個字，正在從線上搜尋解釋與圖片。</p></div>`;
+  stageEl.innerHTML = `<div class="welcome"><p class="kicker"><span>${t("線上釋義", "Web")}</span></p><h1 class="welcome-title">${esc(query)}</h1><p class="lede">${t("詞庫沒有這個字，正在從線上搜尋解釋與圖片。", "This word is not in the dictionary. Searching the web for a definition and images.")}</p></div>`;
   renderRail();
   try {
     const data = await api(withLang(`/api/web?q=${encodeURIComponent(query)}`));
@@ -398,7 +521,7 @@ async function showWeb(query, token, { remember = false } = {}) {
     }, { doRemember: remember });
   } catch {
     if (token !== seq) return;
-    stageEl.innerHTML = `<div class="welcome"><p class="kicker"><span>線上釋義</span></p><h1 class="welcome-title">${esc(query)}</h1><p class="lede">線上搜尋沒有回應。請稍後再查一次。</p></div>`;
+    stageEl.innerHTML = `<div class="welcome"><p class="kicker"><span>${t("線上釋義", "Web")}</span></p><h1 class="welcome-title">${esc(query)}</h1><p class="lede">${t("線上搜尋沒有回應。請稍後再查一次。", "The web search did not respond. Try again in a moment.")}</p></div>`;
   }
 }
 
@@ -416,14 +539,17 @@ async function runSearch(query, { push = false, preferId = null } = {}) {
     results = await api(withLang(`/api/search?q=${encodeURIComponent(query)}`));
   } catch {
     if (token !== seq) return;
-    stageEl.innerHTML = `<div class="welcome"><h1 class="welcome-title">無法查閱</h1><p class="lede">詞庫沒有回應。請確認字典已啟動。</p></div>`;
+    stageEl.innerHTML = `<div class="welcome"><h1 class="welcome-title">${t("無法查閱", "Lookup failed")}</h1><p class="lede">${t("詞庫沒有回應。請確認字典已啟動。", "The dictionary did not respond. Check that it is running.")}</p></div>`;
     return;
   }
   if (token !== seq) return;
   state.results = results;
   renderIndex({ resetScroll: true });
+  const exactEnglish = state.gloss === "en" ? (results.entries || []).find((item) => item.exact) : null;
   const choice = preferId
     ? { kind: "zh", id: preferId }
+    : exactEnglish
+      ? { kind: "zh", id: exactEnglish.id }
     : results.lemmas?.[0]
       ? { kind: "de", q: results.lemmas[0].lemma }
       : (results.entries?.[0] || results.pinyin?.[0] || results.fulltext?.[0])
@@ -467,7 +593,7 @@ async function openHit(hit, { push = false } = {}) {
     adopt(entry, { doRemember: push });
   } catch {
     if (token !== seq) return;
-    toast("找不到這個詞條");
+    toast(t("找不到這個詞條", "Entry not found"));
   }
 }
 
@@ -479,7 +605,7 @@ function showHome({ fromPop = false } = {}) {
   state.results = null;
   state.current = null;
   state.tab = "search";
-  const home = state.lang === "de" ? "/" : `/?lang=${state.lang}`;
+  const home = homePath();
   if (!fromPop && location.pathname + location.search !== home) history.pushState(null, "", home);
   urlDirty = false;
   document.title = langInfo().name;
@@ -506,7 +632,7 @@ function currentClass(kind, key, id) {
 
 function renderLemmaHit(item) {
   return `<button type="button" class="hit ${currentClass("de", item.key)}" data-act="hit" data-kind="de" data-q="${esc(item.lemma)}" data-key="${esc(item.key)}">
-    <span class="hit-top"><span class="hit-word" lang="${langInfo().html}">${esc(item.lemma)}</span><span class="hit-pos">${esc(item.pos.zh)}</span></span>
+    <span class="hit-top"><span class="hit-word" ${scriptAttrs(langInfo().html)}>${esc(item.lemma)}</span><span class="hit-pos">${esc(posText(item.pos))}</span></span>
     <span class="hit-sub">${esc(previewLine(item.preview))}</span>
   </button>`;
 }
@@ -514,9 +640,9 @@ function renderLemmaHit(item) {
 function renderEntryHit(item) {
   const title = zhOf(item.traditional, item.simplified);
   return `<button type="button" class="hit ${currentClass("zh", "", item.id)}" data-act="hit" data-kind="zh" data-id="${item.id}" data-q="${esc(title)}">
-    <span class="hit-word zh">${esc(title)}</span>
+    <span class="hit-word${englishUI() ? "" : " zh"}">${esc(title)}</span>
     <span class="hit-py">${esc(item.pinyin)}</span>
-    <span class="hit-sub" lang="${langInfo().html}">${esc(item.gloss)}</span>
+    <span class="hit-sub" ${scriptAttrs(langInfo().html)}>${esc(item.gloss)}</span>
   </button>`;
 }
 
@@ -524,7 +650,7 @@ function renderStored(item, act) {
   if (item.kind === "web") {
     return `<button type="button" class="hit" data-act="${act}" data-kind="web" data-q="${esc(item.q || "")}">
       <span class="hit-word">${esc(item.q || "")}</span>
-      <span class="hit-sub">${esc(item.de || "線上解釋")}</span>
+      <span class="hit-sub">${esc(item.de || t("線上解釋", "Web definition"))}</span>
     </button>`;
   }
   const title = item.kind === "de" ? (item.de || item.q) : zhOf(item.traditional, item.simplified);
@@ -534,7 +660,7 @@ function renderStored(item, act) {
     ? `data-kind="zh" data-id="${item.id}" data-q="${esc(title)}"`
     : `data-kind="de" data-q="${esc(item.q || item.de || "")}"`;
   return `<button type="button" class="hit" data-act="${act}" ${attrs}>
-    <span class="hit-word${wordClass}" ${item.kind === "de" ? `lang="${langInfo().html}"` : ""}>${esc(title)}</span>
+    <span class="hit-word${wordClass}" ${item.kind === "de" ? scriptAttrs(langInfo().html) : ""}>${esc(title)}</span>
     <span class="hit-sub">${esc(sub)}</span>
   </button>`;
 }
@@ -545,34 +671,34 @@ function previewText(item) {
 
 function renderIndex({ resetScroll = false } = {}) {
   const previous = indexEl.scrollTop;
-  const savedCount = state.bookmarks.length;
   const tabs = `<div class="index-tabs">
-    <button type="button" data-act="tab" data-tab="search" aria-pressed="${state.tab === "search" ? "true" : "false"}">查閱</button>
-    <button type="button" data-act="tab" data-tab="saved" aria-pressed="${state.tab === "saved" ? "true" : "false"}">收藏${savedCount ? ` ${savedCount}` : ""}</button>
+    <button type="button" data-act="tab" data-tab="search" aria-pressed="${state.tab === "search" ? "true" : "false"}">${t("查閱", "Search")}</button>
+    <button type="button" data-act="tab" data-tab="saved" aria-pressed="${state.tab === "saved" ? "true" : "false"}">${savedLabel()}</button>
   </div>`;
   let body = "";
   if (state.tab === "saved") {
     body = state.bookmarks.length
       ? state.bookmarks.map((item) => renderStored(item, "search")).join("")
-      : `<div class="saved-empty">還沒有收藏。打開詞條後，可以按「收藏」留在這台瀏覽器。</div>`;
+      : `<div class="saved-empty">${t("還沒有收藏。打開詞條後，可以按「收藏」留在這台瀏覽器。", "Nothing saved yet. Open an entry and choose Saved to keep it in this browser.")}</div>`;
   } else if (state.results) {
     const sections = [
       [langInfo().foreign, (state.results.lemmas || []).map(renderLemmaHit).join("")],
-      ["中文", (state.results.entries || []).map(renderEntryHit).join("")],
-      ["拼音", (state.results.pinyin || []).map(renderEntryHit).join("")],
-      ["詞條內文", (state.results.fulltext || []).map(renderEntryHit).join("")],
+      [langInfo().glossName, (state.results.entries || []).map(renderEntryHit).join("")],
+      [t("拼音", "Pinyin"), (state.results.pinyin || []).map(renderEntryHit).join("")],
+      [t("詞條內文", "In entries"), (state.results.fulltext || []).map(renderEntryHit).join("")],
     ].filter(([, html]) => html);
     if (sections.length) {
       body = sections.map(([label, html]) => `<p class="index-label">${label}</p>${html}`).join("");
     } else if (state.current?.kind === "web") {
-      body = `<p class="index-label">線上</p><button type="button" class="hit is-current" data-act="hit" data-kind="web" data-q="${esc(state.results.query)}"><span class="hit-word">${esc(state.results.query)}</span><span class="hit-sub">線上解釋與圖片</span></button>`;
+      body = `<p class="index-label">${t("線上", "Web")}</p><button type="button" class="hit is-current" data-act="hit" data-kind="web" data-q="${esc(state.results.query)}"><span class="hit-word">${esc(state.results.query)}</span><span class="hit-sub">${t("線上解釋與圖片", "Web definition and images")}</span></button>`;
     } else {
-      body = `<div class="index-empty"><p>找不到「<strong>${esc(state.results.query)}</strong>」</p><p>正在改從線上搜尋。</p></div>`;
+      body = `<div class="index-empty"><p>${englishUI() ? `No match for <strong>${esc(state.results.query)}</strong>` : `找不到「<strong>${esc(state.results.query)}</strong>」`}</p><p>${t("正在改從線上搜尋。", "Searching the web.")}</p></div>`;
     }
   } else if (state.history.length) {
-    body = `<p class="index-label">最近查閱</p>${state.history.map((item) => renderStored(item, "search")).join("")}`;
+    body = `<p class="index-label">${t("最近查閱", "Recent")}</p>${state.history.map((item) => renderStored(item, "search")).join("")}`;
   } else {
-    body = `<div class="saved-empty">輸入${langInfo().foreign}、中文或拼音開始查閱。</div>`;
+    const info = langInfo();
+    body = `<div class="saved-empty">${englishUI() ? `Type a ${esc(info.foreign)} or English word.` : `輸入${esc(info.foreign)}、中文或拼音開始查閱。`}</div>`;
   }
   indexEl.innerHTML = tabs + body;
   indexEl.scrollTop = resetScroll ? 0 : previous;
@@ -580,7 +706,13 @@ function renderIndex({ resetScroll = false } = {}) {
 }
 
 function sectionTitle(zh, en) {
+  if (englishUI()) return `<h2 class="section-title"><span>${en}</span></h2>`;
   return `<h2 class="section-title"><span>${zh}</span><span class="en">${en}</span></h2>`;
+}
+
+function posHeading(pos) {
+  if (englishUI()) return `<h3 class="pos"><span>${esc(pos.en || pos.zh)}</span></h3>`;
+  return `<h3 class="pos"><span>${esc(pos.zh)}</span><span class="en">${esc(pos.en)}</span></h3>`;
 }
 
 function speakButton(text, lang, label) {
@@ -589,7 +721,7 @@ function speakButton(text, lang, label) {
 
 function tagsHtml(item) {
   const tags = [];
-  if (item.unverified) tags.push(`<span class="tag warn">未審訂</span>`);
+  if (item.unverified) tags.push(`<span class="tag warn">${t("未審訂", "Unchecked")}</span>`);
   for (const domain of item.domains || []) tags.push(`<span class="tag">${esc(domain)}</span>`);
   for (const note of item.notes || []) tags.push(`<span class="tag mute">${esc(note)}</span>`);
   return tags.length ? `<div class="tags">${tags.join("")}</div>` : "";
@@ -620,11 +752,11 @@ function germanSense(entry, item, number) {
     <div>
       <button type="button" class="sense-zh${long}" data-act="open-entry" data-id="${item.entryId}" data-q="${esc(word)}">${esc(word)}</button>
       <p class="sense-py">${esc(item.syllables || item.pinyin)}</p>
-      ${line.length ? `<p class="sense-extra"><span>其他說法</span>${glossHtml(line)}</p>` : ""}
+      ${line.length ? `<p class="sense-extra"><span>${t("其他說法", "Also")}</span>${glossHtml(line)}</p>` : ""}
       ${blocks.map((text) => `<p class="explain">${esc(text)}</p>`).join("")}
       ${tagsHtml(item)}
     </div>
-    ${speakButton(word, zhLang(), `朗讀 ${word}`)}
+    ${speakButton(word, zhLang(), `${t("朗讀", "Speak")} ${word}`)}
   </div>`;
 }
 
@@ -633,10 +765,10 @@ function chineseSense(item, number) {
   return `<div class="sense">
     <span class="sense-no">${number}</span>
     <div>
-      <p class="gloss-line" lang="${langInfo().html}">${glossHtml(item.parts)}</p>
+      <p class="gloss-line" ${scriptAttrs(langInfo().html)}>${glossHtml(item.parts)}</p>
       ${tagsHtml(item)}
     </div>
-    ${speech ? speakButton(speech, langInfo().speech, `朗讀 ${speech}`) : "<span></span>"}
+    ${speech ? speakButton(speech, langInfo().speech, `${t("朗讀", "Speak")} ${speech}`) : "<span></span>"}
   </div>`;
 }
 
@@ -651,11 +783,11 @@ function examplesHtml(entry, note = "") {
       <blockquote>
         ${chinese ? `<p class="example-zh">${markAll(chinese, mark || "")}</p>` : ""}
         ${pinyin ? `<p class="example-py">${esc(pinyin)}</p>` : ""}
-        <p class="example-de" lang="${langInfo().html}">${german}</p>
+        <p class="example-de" ${scriptAttrs(langInfo().html)}>${german}</p>
       </blockquote>
       <div class="example-audio">
-        ${chinese ? speakButton(chinese, zhLang(), "朗讀例句中文") : ""}
-        ${speakButton(example.german, langInfo().speech, `朗讀例句${langInfo().foreign}`)}
+        ${chinese ? speakButton(chinese, zhLang(), `${t("朗讀例句", "Speak the example in")} ${langInfo().glossName}`) : ""}
+        ${speakButton(example.german, langInfo().speech, `${t("朗讀例句", "Speak the example in")} ${langInfo().foreign}`)}
       </div>
     </figure>`;
   }).join("");
@@ -673,17 +805,17 @@ function examplesBlock(entry) {
   if (entry.examples?.length) return examplesHtml(entry);
   const query = imageQuery(entry);
   if (!query) return "";
-  return `<div id="example-slot" data-q="${esc(query)}" data-side="${exampleSide(entry)}">${sectionTitle("例句", "Examples")}<p class="more">正在搜尋例句…</p></div>`;
+  return `<div id="example-slot" data-q="${esc(query)}" data-side="${exampleSide(entry)}">${sectionTitle("例句", "Examples")}<p class="more">${t("正在搜尋例句…", "Looking up examples…")}</p></div>`;
 }
 
 function toolbar(entry) {
   const on = isSaved(entry);
-  const swap = entry.kind === "web" ? "" : `<button type="button" class="tool" data-act="swap">${ICON.swap}<span>對調</span></button>`;
-  return `<div class="toolbar" role="toolbar" aria-label="詞條動作">
-    <button type="button" class="tool" data-act="copy">${ICON.copy}<span>複製</span></button>
+  const swap = entry.kind === "web" ? "" : `<button type="button" class="tool" data-act="swap">${ICON.swap}<span>${t("對調", "Swap")}</span></button>`;
+  return `<div class="toolbar" role="toolbar" aria-label="${t("詞條動作", "Entry actions")}">
+    <button type="button" class="tool" data-act="copy">${ICON.copy}<span>${t("複製", "Copy")}</span></button>
     ${swap}
-    <button type="button" class="tool tool-save${on ? " is-on" : ""}" data-act="save" aria-pressed="${on ? "true" : "false"}">${ICON.bookmark}<span>收藏</span></button>
-    <button type="button" class="tool" data-act="share">${ICON.share}<span>分享</span></button>
+    <button type="button" class="tool tool-save${on ? " is-on" : ""}" data-act="save" aria-pressed="${on ? "true" : "false"}">${ICON.bookmark}<span>${t("收藏", "Save")}</span></button>
+    <button type="button" class="tool" data-act="share">${ICON.share}<span>${t("分享", "Share")}</span></button>
   </div>`;
 }
 
@@ -692,17 +824,17 @@ function entryHead(title, kickerHtml, pronHtml, htmlLang) {
   return `<header class="entry-head">
     <div>
       ${kickerHtml || ""}
-      <h1 class="hw ${wordClass}" lang="${htmlLang || "zh-Hant"}">${esc(title)}</h1>
+      <h1 class="hw ${wordClass}" ${scriptAttrs(htmlLang || "zh-Hant")}>${esc(title)}</h1>
       ${pronHtml || ""}
     </div>
-    <button type="button" class="lead-photo" id="lead-photo" hidden data-act="open-photo" data-index="0" aria-label="查看圖片"><img alt="" referrerpolicy="no-referrer"></button>
+    <button type="button" class="lead-photo" id="lead-photo" hidden data-act="open-photo" data-index="0" aria-label="${t("查看圖片", "View image")}"><img alt="" referrerpolicy="no-referrer"></button>
   </header>`;
 }
 
 function photosHtml(query) {
   return `${sectionTitle("圖片", "Images")}
-    <p class="photo-note">從線上搜尋，圖片不存入字典。</p>
-    <div class="photo-grid" id="image-grid" data-q="${esc(query)}"><p class="more">正在從線上搜尋圖片…</p></div>`;
+    <p class="photo-note">${t("從線上搜尋，圖片不存入字典。", "Searched online. Images are not stored in the dictionary.")}</p>
+    <div class="photo-grid" id="image-grid" data-q="${esc(query)}"><p class="more">${t("正在從線上搜尋圖片…", "Looking up images…")}</p></div>`;
 }
 
 function paintImages(images) {
@@ -711,14 +843,14 @@ function paintImages(images) {
   photos = images || [];
   if (!grid) return;
   if (!photos.length) {
-    grid.innerHTML = `<p class="more">線上沒有找到圖片。</p>`;
+    grid.innerHTML = `<p class="more">${t("線上沒有找到圖片。", "No images found.")}</p>`;
     if (lead) lead.hidden = true;
     return;
   }
   grid.innerHTML = photos.map((image, index) => {
     const credit = [image.source, image.license].filter(Boolean).join(" · ");
     return `<button type="button" class="photo-card" data-act="open-photo" data-index="${index}">
-      <img src="${esc(image.thumb)}" alt="${esc(image.title || "線上圖片")}" loading="lazy" referrerpolicy="no-referrer">
+      <img src="${esc(image.thumb)}" alt="${esc(image.title || t("線上圖片", "Image"))}" loading="lazy" referrerpolicy="no-referrer">
       <span>${esc(credit || image.title || "")}</span>
     </button>`;
   }).join("");
@@ -726,7 +858,7 @@ function paintImages(images) {
     lead.hidden = false;
     const image = lead.querySelector("img");
     image.src = photos[0].thumb;
-    image.alt = photos[0].title || "線上圖片";
+    image.alt = photos[0].title || t("線上圖片", "Image");
   }
 }
 
@@ -745,16 +877,16 @@ async function loadExamples(query, side, token) {
       markTraditional: chineseQuery ? query : "",
     }));
     if (!examples.length) {
-      current.innerHTML = `${sectionTitle("例句", "Examples")}<p class="more">線上沒有找到這個字的例句。</p>`;
+      current.innerHTML = `${sectionTitle("例句", "Examples")}<p class="more">${t("線上沒有找到這個字的例句。", "No examples found.")}</p>`;
       return;
     }
-    const note = `<p class="photo-note">例句來自 <a href="https://tatoeba.org" target="_blank" rel="noreferrer">Tatoeba</a>，授權 CC BY 2.0 FR，不存入字典。</p>`;
+    const note = `<p class="photo-note">${englishUI() ? `Examples from <a href="https://tatoeba.org" target="_blank" rel="noreferrer">Tatoeba</a>, licensed CC BY 2.0 FR. They are not stored in the dictionary.` : `例句來自 <a href="https://tatoeba.org" target="_blank" rel="noreferrer">Tatoeba</a>，授權 CC BY 2.0 FR，不存入字典。`}</p>`;
     current.innerHTML = examplesHtml({ examples }, note);
   } catch {
     if (token !== seq) return;
     const current = document.getElementById("example-slot");
     if (current && current.dataset.q === query) {
-      current.innerHTML = `${sectionTitle("例句", "Examples")}<p class="more">例句暫時搜尋不到。</p>`;
+      current.innerHTML = `${sectionTitle("例句", "Examples")}<p class="more">${t("例句暫時搜尋不到。", "Examples are unavailable right now.")}</p>`;
     }
   }
 }
@@ -771,7 +903,7 @@ async function loadImages(query, token) {
   } catch {
     if (token !== seq) return;
     const current = document.getElementById("image-grid");
-    if (current && current.dataset.q === query) current.innerHTML = `<p class="more">線上圖片暫時搜尋不到。</p>`;
+    if (current && current.dataset.q === query) current.innerHTML = `<p class="more">${t("線上圖片暫時搜尋不到。", "Images are unavailable right now.")}</p>`;
   }
 }
 
@@ -781,7 +913,7 @@ function openPhoto(index) {
   if (!image || !viewer) return;
   const picture = document.getElementById("viewer-img");
   picture.src = image.full || image.thumb;
-  picture.alt = image.title || "線上圖片";
+  picture.alt = image.title || t("線上圖片", "Image");
   const caption = [image.title, image.author, image.source, image.license].filter(Boolean).join(" · ");
   document.getElementById("viewer-caption").textContent = caption;
   const link = document.getElementById("viewer-link");
@@ -804,25 +936,26 @@ function closePhoto() {
 function kicker(entry) {
   const pos = entry.kind === "de" ? entry.grammar?.pos?.[0]?.pos : entry.groups?.[0]?.pos;
   if (!pos) return "";
+  if (englishUI()) return `<p class="kicker"><span>${esc(pos.en || pos.zh)}</span></p>`;
   return `<p class="kicker"><span>${esc(pos.zh)}</span><span class="en">${esc(pos.en)}</span></p>`;
 }
 
 function renderEntry(entry) {
   const title = displayTitle(entry);
   const pron = entry.kind === "de"
-    ? `<div class="pron">${entry.syllables && entry.syllables !== entry.title ? `<span class="syll" lang="${langInfo().html}">${esc(entry.syllables)}</span>` : `<span class="pron-label">${langInfo().foreign}發音</span>`}${speakButton(entry.title, langInfo().speech, `朗讀 ${entry.title}`)}</div>`
-    : `<div class="pron"><span class="syll py">${esc(entry.syllables || entry.pinyin)}</span>${speakButton(title, zhLang(), `朗讀 ${title}`)}</div>`;
+    ? `<div class="pron">${entry.syllables && entry.syllables !== entry.title ? `<span class="syll" lang="${langInfo().html}">${esc(entry.syllables)}</span>` : `<span class="pron-label">${englishUI() ? `${langInfo().foreign} pronunciation` : `${langInfo().foreign}發音`}</span>`}${speakButton(entry.title, langInfo().speech, `${t("朗讀", "Speak")} ${entry.title}`)}</div>`
+    : `<div class="pron">${entry.syllables || entry.pinyin ? `<span class="syll py">${esc(entry.syllables || entry.pinyin)}</span>` : `<span class="pron-label">${englishUI() ? `${langInfo().glossName} pronunciation` : `${langInfo().glossName}發音`}</span>`}${speakButton(title, zhLang(), `${t("朗讀", "Speak")} ${title}`)}</div>`;
   const groups = (entry.groups || []).map((group) => {
     const items = group.items.map((item, index) => (
       entry.kind === "de" ? germanSense(entry, item, index + 1) : chineseSense(item, index + 1)
     )).join("");
-    return `<h3 class="pos"><span>${esc(group.pos.zh)}</span><span class="en">${esc(group.pos.en)}</span></h3>${items}`;
+    return `${posHeading(group.pos)}${items}`;
   }).join("");
   const more = entry.kind === "de" && entry.total > entry.shown
-    ? `<p class="more">這裡列出 ${num(entry.shown)} 條常見釋義，詞庫共 ${num(entry.total)} 條。</p>`
+    ? `<p class="more">${englishUI() ? `Showing ${num(entry.shown)} common glosses of ${num(entry.total)}.` : `這裡列出 ${num(entry.shown)} 條常見釋義，詞庫共 ${num(entry.total)} 條。`}</p>`
     : "";
   return `<article class="entry">
-    ${entryHead(title, kicker(entry), pron, entry.kind === "de" ? langInfo().html : "zh-Hant")}
+    ${entryHead(title, kicker(entry), pron, entry.kind === "de" ? langInfo().html : (state.gloss === "en" ? "en" : "zh-Hant"))}
     ${toolbar(entry)}
     ${groups ? `${sectionTitle("釋義", "Gloss")}${groups}${more}` : ""}
     ${examplesBlock(entry)}
@@ -832,17 +965,17 @@ function renderEntry(entry) {
 
 function webBlocks(entry) {
   if (!entry.explanations?.length) {
-    return `<p class="lede">線上沒有找到這個字的解釋。</p>`;
+    return `<p class="lede">${t("線上沒有找到這個字的解釋。", "No web definition found.")}</p>`;
   }
   return entry.explanations.map((item) => {
     const meanings = (item.meanings || []).map((meaning) => `<li>${esc(meaning)}</li>`).join("");
     return `<section class="web-block">
-      <h3 class="pos"><span>${esc(item.source)}</span></h3>
+      <h3 class="pos"><span>${esc(sourceLabel(item.source))}</span></h3>
       ${item.title ? `<h4 class="web-title">${esc(item.title)}</h4>` : ""}
       ${item.description ? `<p class="web-desc">${esc(item.description)}</p>` : ""}
       ${meanings ? `<ol class="web-meanings">${meanings}</ol>` : ""}
       ${item.extract ? `<p class="web-extract">${esc(item.extract)}</p>` : ""}
-      ${item.url ? `<p class="web-link"><a href="${esc(item.url)}" target="_blank" rel="noreferrer">查看來源</a></p>` : ""}
+      ${item.url ? `<p class="web-link"><a href="${esc(item.url)}" target="_blank" rel="noreferrer">${t("查看來源", "Source")}</a></p>` : ""}
     </section>`;
   }).join("");
 }
@@ -850,9 +983,9 @@ function webBlocks(entry) {
 function renderWeb(entry) {
   const title = displayTitle(entry);
   const latin = !/[\u3400-\u9fff]/.test(title);
-  const pron = `<div class="pron"><span class="pron-label">線上發音</span>${speakButton(title, latin ? langInfo().speech : zhLang(), `朗讀 ${title}`)}</div>`;
+  const pron = `<div class="pron"><span class="pron-label">${t("線上發音", "Pronunciation")}</span>${speakButton(title, latin ? langInfo().speech : zhLang(), `${t("朗讀", "Speak")} ${title}`)}</div>`;
   return `<article class="entry">
-    ${entryHead(title, `<p class="kicker"><span>線上釋義</span><span class="en">Web</span></p>`, pron, latin ? langInfo().html : "zh-Hant")}
+    ${entryHead(title, `<p class="kicker"><span>${t("線上釋義", "Web")}</span></p>`, pron, latin ? langInfo().html : (englishUI() ? "en" : "zh-Hant"))}
     ${toolbar(entry)}
     ${sectionTitle("解釋", "Explanation")}${webBlocks(entry)}
     ${examplesBlock(entry)}
@@ -870,16 +1003,25 @@ function renderStage() {
     return;
   }
   if (state.results && !(state.results.lemmas?.length || state.results.entries?.length || state.results.pinyin?.length || state.results.fulltext?.length)) {
-    stageEl.innerHTML = `<div class="welcome"><p class="kicker"><span>線上釋義</span><span class="en">Web</span></p><h1 class="welcome-title">${esc(state.results.query)}</h1><p class="lede">詞庫沒有這個字，正在從線上搜尋解釋與圖片。</p></div>`;
+    stageEl.innerHTML = `<div class="welcome"><p class="kicker"><span>${t("線上釋義", "Web")}</span></p><h1 class="welcome-title">${esc(state.results.query)}</h1><p class="lede">${t("詞庫沒有這個字，正在從線上搜尋解釋與圖片。", "This word is not in the dictionary. Searching the web for a definition and images.")}</p></div>`;
     return;
   }
   const info = langInfo();
-  const count = state.meta ? `${num(state.meta.entries)} 條中文詞目，${num(state.meta.lemmas)} 個${info.foreign}詞` : "正在讀取詞庫";
-  const source = state.meta?.source ? `資料來自 ${esc(state.meta.source)}。` : "";
+  const count = state.meta
+    ? (englishUI()
+      ? `${num(state.meta.entries)} English entries, ${num(state.meta.lemmas)} ${esc(info.foreign)} words`
+      : `${num(state.meta.entries)} 條${info.glossName}詞目，${num(state.meta.lemmas)} 個${info.foreign}詞`)
+    : t("正在讀取詞庫", "Loading the dictionary");
+  const source = state.meta?.source
+    ? (englishUI() ? `Source: ${esc(sourceLabel(state.meta.source))}.` : `資料來自 ${esc(state.meta.source)}。`)
+    : "";
+  const lede = englishUI()
+    ? `A desktop ${esc(info.foreign)}–English dictionary. Look up a word to see pronunciation, part of speech, glosses, examples, and related words.`
+    : `給桌面用的${esc(info.foreign)}、中文詞典。查一個詞，就能看到發音、詞性、釋義、拼音、例句，以及衍生和相關詞。`;
   stageEl.innerHTML = `<div class="welcome">
-    <p class="kicker"><span>${esc(info.sub.split(" · ")[0])}</span><span class="en">中文</span></p>
+    <p class="kicker"><span>${esc(info.sub.split(" · ")[0])}</span><span class="en">${esc(info.glossName)}</span></p>
     <h1 class="welcome-title">${esc(info.name)}</h1>
-    <p class="lede">給桌面用的${esc(info.foreign)}、中文詞典。查一個詞，就能看到發音、詞性、釋義、拼音、例句，以及衍生和相關詞。</p>
+    <p class="lede">${lede}</p>
     <p class="welcome-meta">${count}。${source}</p>
   </div>`;
 }
@@ -888,20 +1030,20 @@ function relatedHtml(entry) {
   if (entry.kind === "de") {
     if (!entry.related?.length) return "";
     const buttons = entry.related.map((item) => `<button type="button" data-act="open-lemma" data-q="${esc(item.lemma)}">
-      <span class="related-title de" lang="${langInfo().html}">${esc(item.lemma)}</span>
-      <span class="related-sub">${esc(item.pos.zh)} · ${esc(previewLine(item.preview))}</span>
+      <span class="related-title de" ${scriptAttrs(langInfo().html)}>${esc(item.lemma)}</span>
+      <span class="related-sub">${esc(posText(item.pos))} · ${esc(previewLine(item.preview))}</span>
     </button>`).join("");
-    return `<section class="rail-block"><h2>衍生 Derivations</h2><div class="related">${buttons}</div></section>`;
+    return `<section class="rail-block">${sectionTitle("衍生", "Related")}<div class="related">${buttons}</div></section>`;
   }
   if (!entry.related?.length) return "";
   const buttons = entry.related.map((item) => {
     const title = zhOf(item.traditional, item.simplified);
     return `<button type="button" data-act="open-entry" data-id="${item.id}" data-q="${esc(title)}">
-      <span class="related-title zh">${esc(title)}</span>
+      <span class="related-title${englishUI() ? "" : " zh"}">${esc(title)}</span>
       <span class="related-sub">${esc(item.pinyin)}${item.gloss ? ` · ${esc(item.gloss)}` : ""}</span>
     </button>`;
   }).join("");
-  return `<section class="rail-block"><h2>相關詞 Related</h2><div class="related">${buttons}</div></section>`;
+  return `<section class="rail-block">${sectionTitle("相關詞", "Related")}<div class="related">${buttons}</div></section>`;
 }
 
 function renderRail() {
@@ -915,8 +1057,8 @@ function renderRail() {
   const note = state.notes[bookmarkId(state.entry)] || "";
   railEl.innerHTML = `${state.entry.kind === "web" ? "" : relatedHtml(state.entry)}
     <section class="rail-block">
-      <label class="note-label" for="note"><h2>筆記 Notes</h2></label>
-      <textarea id="note" class="note" placeholder="寫下用法或想記住的句子">${esc(note)}</textarea>
+      <label class="note-label" for="note">${sectionTitle("筆記", "Notes")}</label>
+      <textarea id="note" class="note" placeholder="${t("寫下用法或想記住的句子", "Write a usage note or a sentence to remember")}">${esc(note)}</textarea>
     </section>`;
 }
 
@@ -926,10 +1068,10 @@ function toggleSave() {
   const index = state.bookmarks.findIndex((item) => item.id === id);
   if (index >= 0) {
     state.bookmarks.splice(index, 1);
-    toast("已取消收藏");
+    toast(t("已取消收藏", "Removed"));
   } else {
     state.bookmarks.unshift({ id, ...snapshot(state.entry) });
-    toast("已加入收藏");
+    toast(t("已加入收藏", "Saved"));
   }
   state.bookmarks = state.bookmarks.slice(0, 200);
   saveJSON(storeKey("bookmarks"), state.bookmarks);
@@ -939,7 +1081,7 @@ function toggleSave() {
     button.classList.toggle("is-on", on);
     button.setAttribute("aria-pressed", on ? "true" : "false");
   }
-  const label = state.bookmarks.length ? `收藏 ${state.bookmarks.length}` : "收藏";
+  const label = savedLabel();
   document.getElementById("saved-btn").textContent = label;
   const tab = document.querySelector('[data-tab="saved"]');
   if (tab) tab.textContent = label;
@@ -952,7 +1094,7 @@ function swapEntry() {
   if (!entry) return;
   if (entry.kind === "de") {
     const item = entry.groups?.flatMap((group) => group.items)?.[0];
-    if (!item) return toast("沒有可對調的譯文");
+    if (!item) return toast(t("沒有可對調的譯文", "Nothing to swap"));
     const query = zhOf(item.traditional, item.simplified);
     input.value = query;
     toggleClear();
@@ -960,7 +1102,7 @@ function swapEntry() {
     return;
   }
   const part = entry.groups?.flatMap((group) => group.items)?.flatMap((item) => item.parts)?.find((item) => item.key);
-  if (!part) return toast("沒有可對調的譯文");
+  if (!part) return toast(t("沒有可對調的譯文", "Nothing to swap"));
   input.value = part.text;
   toggleClear();
   runSearch(part.text, { push: true });
@@ -1013,6 +1155,11 @@ function bind() {
     if (!button) return;
     setLang(button.dataset.lang);
   });
+  document.querySelector(".gloss-toggle").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-gloss]");
+    if (!button) return;
+    setGloss(button.dataset.gloss);
+  });
   document.getElementById("saved-btn").addEventListener("click", () => {
     state.tab = state.tab === "saved" ? "search" : "saved";
     renderIndex({ resetScroll: true });
@@ -1048,7 +1195,7 @@ function bind() {
       return;
     }
     if (act === "share") {
-      copyText(location.href, "已複製連結");
+      copyText(location.href, t("已複製連結", "Link copied"));
       return;
     }
     if (act === "save") {
@@ -1097,6 +1244,15 @@ function bind() {
   window.addEventListener("popstate", () => {
     urlDirty = location.search.length > 0;
     const params = new URLSearchParams(location.search);
+    const lang = LANGS[params.get("lang")] ? params.get("lang") : "de";
+    const gloss = params.get("gloss") === "en" ? "en" : "zh";
+    if (lang !== state.lang || gloss !== state.gloss) {
+      captureNote();
+      state.lang = lang;
+      state.gloss = gloss;
+      loadStores();
+      applyChrome();
+    }
     if (params.get("id")) {
       const id = Number(params.get("id"));
       api(withLang(`/api/entry?id=${id}`)).then((entry) => {
@@ -1143,7 +1299,25 @@ async function setLang(lang) {
   if (query) runSearch(query, { push: true });
   else showHome();
   const saved = state.bookmarks.length;
-  document.getElementById("saved-btn").textContent = saved ? `收藏 ${saved}` : "收藏";
+  document.getElementById("saved-btn").textContent = savedLabel();
+  await refreshMeta();
+}
+
+async function setGloss(gloss) {
+  if (gloss !== "zh" && gloss !== "en") return;
+  if (gloss === state.gloss) return;
+  captureNote();
+  state.gloss = gloss;
+  state.meta = null;
+  loadStores();
+  applyChrome();
+  state.results = null;
+  state.entry = null;
+  const query = input.value.trim();
+  if (query) runSearch(query, { push: true });
+  else showHome();
+  const saved = state.bookmarks.length;
+  document.getElementById("saved-btn").textContent = savedLabel();
   await refreshMeta();
 }
 
@@ -1179,7 +1353,7 @@ async function init() {
     }
   }
   const saved = state.bookmarks.length;
-  document.getElementById("saved-btn").textContent = saved ? `收藏 ${saved}` : "收藏";
+  document.getElementById("saved-btn").textContent = savedLabel();
 }
 
 init();

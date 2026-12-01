@@ -203,6 +203,26 @@ def explanations_for(query: str, dict_lang: str = "de") -> list[dict]:
             ("ja.wikipedia.org", "日文維基百科", "ja", wikipedia),
             ("ja.wiktionary.org", "日文維基詞典", "ja", wiktionary),
         ],
+        "it": [
+            ("it.wikipedia.org", "義大利文維基百科", "it", wikipedia),
+            ("it.wiktionary.org", "義大利文維基詞典", "it", wiktionary),
+        ],
+        "pt": [
+            ("pt.wikipedia.org", "葡萄牙文維基百科", "pt", wikipedia),
+            ("pt.wiktionary.org", "葡萄牙文維基詞典", "pt", wiktionary),
+        ],
+        "ru": [
+            ("ru.wikipedia.org", "俄文維基百科", "ru", wikipedia),
+            ("ru.wiktionary.org", "俄文維基詞典", "ru", wiktionary),
+        ],
+        "ar": [
+            ("ar.wikipedia.org", "阿拉伯文維基百科", "ar", wikipedia),
+            ("ar.wiktionary.org", "阿拉伯文維基詞典", "ar", wiktionary),
+        ],
+        "la": [
+            ("la.wikipedia.org", "拉丁文維基百科", "la", wikipedia),
+            ("la.wiktionary.org", "拉丁文維基詞典", "la", wiktionary),
+        ],
     }.get(dict_lang, [])
     jobs = [("zh.wikipedia.org", query, "中文維基百科", "zh", wikipedia)]
     jobs.extend((host, query, source, code, fn) for host, source, code, fn in foreign)
@@ -345,7 +365,10 @@ def images_for(query: str) -> list[dict]:
     return cached(f"img:{text.casefold()}", lambda: gather_images(text))
 
 
-TATOEBA_LANG = {"de": "deu", "fr": "fra", "es": "spa", "ko": "kor", "ja": "jpn"}
+TATOEBA_LANG = {
+    "de": "deu", "fr": "fra", "es": "spa", "ko": "kor", "ja": "jpn",
+    "it": "ita", "pt": "por", "ru": "rus", "ar": "ara", "la": "lat",
+}
 CJK_QUERY = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 
 
@@ -402,19 +425,23 @@ def translation_in(result: dict, lang: str) -> dict | None:
     return None
 
 
-def sentence_pair(result: dict, foreign_code: str) -> dict | None:
+def sentence_pair(result: dict, foreign_code: str, gloss_code: str = "cmn") -> dict | None:
     lang = result.get("lang") or ""
-    if lang == "cmn":
-        chinese = result
+    if lang == gloss_code:
+        gloss_sentence = result
         foreign = translation_in(result, foreign_code)
     elif lang == foreign_code:
         foreign = result
-        chinese = translation_in(result, "cmn")
+        gloss_sentence = translation_in(result, gloss_code)
     else:
         return None
-    if not foreign or not chinese:
+    if not foreign or not gloss_sentence:
         return None
-    traditional, simplified, pinyin = chinese_fields(chinese)
+    if gloss_code == "eng":
+        text = plain(gloss_sentence.get("text") or "")
+        traditional, simplified, pinyin = text, text, ""
+    else:
+        traditional, simplified, pinyin = chinese_fields(gloss_sentence)
     foreign_text = plain(foreign.get("text") or "")
     if not traditional or not foreign_text:
         return None
@@ -431,10 +458,11 @@ def reading_query(query: str) -> bool:
     return bool(query) and all("\u3040" <= char <= "\u30ff" or char.isspace() for char in query)
 
 
-def gather_examples(query: str, dict_lang: str, side: str = "foreign") -> list[dict]:
+def gather_examples(query: str, dict_lang: str, side: str = "foreign", gloss: str = "zh") -> list[dict]:
     foreign_code = TATOEBA_LANG.get(dict_lang, "deu")
+    gloss_code = "eng" if gloss == "en" else "cmn"
     searching_chinese = side == "zh"
-    source, target = ("cmn", foreign_code) if searching_chinese else (foreign_code, "cmn")
+    source, target = (gloss_code, foreign_code) if searching_chinese else (foreign_code, gloss_code)
     url = "https://tatoeba.org/en/api_v0/search?" + urllib.parse.urlencode(
         {"from": source, "to": target, "query": query, "orphans": "no", "unapproved": "no"}
     )
@@ -445,7 +473,7 @@ def gather_examples(query: str, dict_lang: str, side: str = "foreign") -> list[d
     seen: set[tuple[str, str]] = set()
     allow_reading = reading_query(query)
     for result in data.get("results") or []:
-        pair = sentence_pair(result, foreign_code)
+        pair = sentence_pair(result, foreign_code, gloss_code)
         if not pair:
             continue
         haystack = pair["traditional"] if searching_chinese else pair["german"]
@@ -460,16 +488,16 @@ def gather_examples(query: str, dict_lang: str, side: str = "foreign") -> list[d
     return found[:4]
 
 
-def examples_for(query: str, dict_lang: str = "de", side: str = "") -> list[dict]:
+def examples_for(query: str, dict_lang: str = "de", side: str = "", gloss: str = "zh") -> list[dict]:
     text = clean_query(query)
     if len(text) < 1 or dict_lang not in TATOEBA_LANG:
         return []
     if side not in {"zh", "foreign"}:
-        side = "foreign" if dict_lang == "ja" or not re.search(r"[\u3400-\u9fff]", text) else "zh"
+        side = "foreign" if dict_lang == "ja" or gloss == "en" or not re.search(r"[\u3400-\u9fff]", text) else "zh"
     try:
         return cached(
-            f"exs:{dict_lang}:{side}:{text.casefold()}",
-            lambda: gather_examples(text, dict_lang, side),
+            f"exs:{dict_lang}:{gloss}:{side}:{text.casefold()}",
+            lambda: gather_examples(text, dict_lang, side, gloss),
         )
     except RuntimeError:
         return []
