@@ -27,6 +27,47 @@ struct HomeView: View {
             }
         }
         .tint(Color.seal)
+        .sheet(isPresented: $model.showingPurchase) {
+            purchaseSheet
+        }
+    }
+
+    private var purchaseSheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(model.say("一次買斷", "One-time purchase"))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color.seal)
+                Text(model.say("永久買斷", "Unlock permanently"))
+                    .font(.system(size: 32, weight: .bold, design: .serif))
+                Text(model.say(
+                    "德、法、西、韓、日可以免費使用。一次買斷後，意、葡、俄、阿、拉會永久開放。",
+                    "German, French, Spanish, Korean, and Japanese stay free. One purchase permanently unlocks Italian, Portuguese, Russian, Arabic, and Latin."
+                ))
+                .foregroundStyle(Color.muted)
+                if !model.purchases.status.isEmpty {
+                    Text(model.purchases.status).foregroundStyle(Color.seal)
+                }
+                Button(model.purchases.priceTitle(english: model.english)) {
+                    Task { await model.buyUnlock() }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.ink)
+                Button(model.say("還原購買", "Restore purchase")) {
+                    Task { await model.restoreUnlock() }
+                }
+                Spacer()
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color.paper)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(model.say("關閉", "Close")) { model.showingPurchase = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 
     private var header: some View {
@@ -109,13 +150,21 @@ struct HomeView: View {
             ForEach(ids, id: \.self) { id in
                 let language = Language.find(id)
                 Button(model.english ? language.code : language.seal) {
-                    model.setLanguage(language)
+                    model.selectLanguage(language)
                 }
                 .font(.system(size: 14, weight: .bold))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(language.id == model.language.id ? Color.ink : Color.clear, in: Capsule())
-                .foregroundStyle(language.id == model.language.id ? Color.paper : Color.muted)
+                .foregroundStyle(language.id == model.language.id ? Color.paper : (model.canUse(language) ? Color.muted : Color.muted.opacity(0.45)))
+                .overlay(alignment: .topTrailing) {
+                    if !model.canUse(language) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 8))
+                            .foregroundStyle(Color.muted)
+                            .offset(x: 2, y: -2)
+                    }
+                }
             }
         }
     }

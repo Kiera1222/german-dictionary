@@ -54,6 +54,7 @@
         </div>
       </nav>
       </div>
+      <button type="button" class="text-btn" id="account-btn">登入</button>
       <button type="button" class="text-btn" id="saved-btn" aria-pressed="false">收藏</button>
     </div>
   </header>
@@ -63,6 +64,27 @@
       <main id="stage"></main>
       <aside id="rail" aria-label="相關詞與筆記"></aside>
     </div>
+  </div>
+  <div id="purchase" hidden>
+    <button type="button" class="purchase-backdrop" data-act="close-purchase" aria-label="關閉"></button>
+    <section class="purchase-card" role="dialog" aria-modal="true" aria-labelledby="purchase-title">
+      <p class="kicker" id="purchase-kicker">一次買斷</p>
+      <h2 id="purchase-title">永久買斷</h2>
+      <p class="purchase-price" id="purchase-price">€19.99</p>
+      <p id="purchase-body">德文、法文、西班牙文、韓文、日文可以免費使用。一次買斷 €19.99 後，義大利文、葡萄牙文、俄文、阿拉伯文、拉丁文會永久開放。登入這個帳號後，換電腦、換瀏覽器或清掉資料也能繼續使用。</p>
+      <form id="purchase-form" class="purchase-form">
+        <input id="account-email" type="email" autocomplete="username" placeholder="Email" required>
+        <input id="account-password" type="password" autocomplete="current-password" placeholder="密碼" required minlength="8">
+      </form>
+      <p id="purchase-signed" hidden></p>
+      <div class="purchase-actions">
+        <button type="button" class="purchase-buy" data-act="register">註冊</button>
+        <button type="button" class="purchase-restore" data-act="login">登入</button>
+        <button type="button" class="purchase-buy" data-act="buy" hidden>永久買斷 €19.99</button>
+        <button type="button" class="purchase-restore" data-act="logout" hidden>登出</button>
+        <button type="button" class="purchase-close" data-act="close-purchase">關閉</button>
+      </div>
+    </section>
   </div>
   <div id="toast" role="status" aria-live="polite"></div>
   <div id="viewer" hidden>

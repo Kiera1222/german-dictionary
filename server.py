@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+from accounts import allows, account_for_token, init_db, login, logout, purchase, register
 from dictlib import POS_BY_ID, SCHEMA, is_pinyin, norm_py, prefix_hi, syllables, zh_syllables
 from languages import LANGS, ORDER, norm_foreign, norm_ja
 from websearch import examples_for, explain, images_for
@@ -641,14 +642,35 @@ class Handler(BaseHTTPRequestHandler):
         if args and str(args[0]).startswith("GET /api"):
             sys.stderr.write("%s\n" % (fmt % args))
 
-    def send_json(self, payload: dict, status: int = 200) -> None:
+    def session_token(self) -> str:
+        for part in self.headers.get("Cookie", "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == "dict_session":
+                return value
+        return ""
+
+    def send_json(self, payload: dict, status: int = 200, session: str | None = None, clear_session: bool = False) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if clear_session:
+            self.send_header("Set-Cookie", "dict_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0")
+        elif session:
+            self.send_header("Set-Cookie", f"dict_session={session}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000")
         self.end_headers()
         self.wfile.write(body)
+
+    def read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length < 0 or length > 4096:
+            raise ValueError("bad-json")
+        raw = self.rfile.read(length) if length else b"{}"
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("bad-json")
+        return data
 
     def send_file(self, path: Path) -> None:
         body = path.read_bytes()
@@ -670,6 +692,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if parsed.path == "/api/languages":
                 self.send_json({"languages": [{"id": code, **{key: LANGS[code][key] for key in ("name", "foreign", "sub", "seal", "speech")}} for code in ORDER]})
+                return
+            if parsed.path == "/api/account":
+                self.send_json(account_for_token(self.session_token()))
+                return
+            if parsed.path.startswith("/api/") and not allows(lang, self.session_token()):
+                self.send_json({"error": "locked"}, 402)
                 return
             if parsed.path.startswith("/api/"):
                 ensure_db(lang)
@@ -722,8 +750,36 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_file(path)
 
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        try:
+            data = self.read_json()
+            if parsed.path == "/api/register":
+                account, token = register(data.get("email", ""), data.get("password", ""))
+                self.send_json(account, session=token)
+                return
+            if parsed.path == "/api/login":
+                account, token = login(data.get("email", ""), data.get("password", ""))
+                self.send_json(account, session=token)
+                return
+            if parsed.path == "/api/logout":
+                logout(self.session_token())
+                self.send_json({"email": "", "unlocked": False}, clear_session=True)
+                return
+            if parsed.path == "/api/purchase":
+                self.send_json(purchase(self.session_token()))
+                return
+            self.send_json({"error": "not found"}, 404)
+        except ValueError as exc:
+            code = str(exc)
+            status = 401 if code in {"bad-login", "unauthorized"} else 400
+            self.send_json({"error": code}, status)
+        except (sqlite3.Error, json.JSONDecodeError, OSError):
+            self.send_json({"error": "bad-json"}, 400)
+
 
 def main() -> None:
+    init_db()
     ensure_db()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"字典  http://{HOST}:{PORT}")

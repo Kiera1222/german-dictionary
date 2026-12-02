@@ -1,0 +1,49 @@
+{
+  "identifier" : "C6E0A1B2",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "19.99",
+      "familyShareable" : false,
+      "internalID" : "D7F1B3C4",
+      "localizations" : [
+        {
+          "description" : "一次買斷，永久使用全部語言。",
+          "displayName" : "永久買斷",
+          "locale" : "zh_Hant"
+        },
+        {
+          "description" : "One purchase unlocks every language permanently.",
+          "displayName" : "Unlock all languages",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.kiera1222.dictionary.unlock",
+      "referenceName" : "Unlock all languages",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_applicationInternalID" : "1234567890",
+    "_developerTeamID" : "X2W98AAFM6",
+    "_locale" : "de_DE",
+    "_storefront" : "DEU",
+    "_failTransactionsEnabled" : false,
+    "_storeKitErrors" : [
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Load Products"
+      }
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

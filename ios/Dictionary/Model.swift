@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 struct SavedWord: Identifiable, Codable, Hashable {
@@ -26,18 +27,66 @@ final class DictionaryModel: ObservableObject {
     @Published var bookmarks: [SavedWord] = []
     @Published var notes: [String: String] = [:]
     @Published var showingSaved = false
+    @Published var showingPurchase = false
+    @Published var purchases = PurchaseStore()
 
     private var store: LexiconStore?
     private var searchTask: Task<Void, Never>?
     private let directory: String
+    private let rememberedLanguageID: String
+    private var offeredLanguage: Language?
+    private var purchaseWatch: AnyCancellable?
 
     init() {
         let saved = UserDefaults.standard.string(forKey: "dict-lang") ?? "de"
-        language = Language.find(saved)
+        rememberedLanguageID = saved
+        language = Language.find(Language.isFree(saved) ? saved : "de")
         english = UserDefaults.standard.bool(forKey: "dict-gloss-en")
         directory = DictionaryModel.resolveDirectory()
         loadLibrary()
         reopen()
+        purchaseWatch = purchases.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+            Task { @MainActor in self?.applyUnlock() }
+        }
+        Task { await refreshPurchases() }
+    }
+
+    func canUse(_ language: Language) -> Bool {
+        purchases.unlocked || Language.isFree(language.id)
+    }
+
+    func selectLanguage(_ language: Language) {
+        guard canUse(language) else {
+            offeredLanguage = language
+            showingPurchase = true
+            return
+        }
+        setLanguage(language)
+    }
+
+    func refreshPurchases() async {
+        await purchases.start()
+        applyUnlock()
+    }
+
+    func buyUnlock() async {
+        await purchases.purchase(english: english)
+        applyUnlock()
+    }
+
+    func restoreUnlock() async {
+        await purchases.restore(english: english)
+        applyUnlock()
+    }
+
+    private func applyUnlock() {
+        guard purchases.unlocked else { return }
+        let target = offeredLanguage?.id ?? rememberedLanguageID
+        showingPurchase = false
+        if !Language.isFree(target), language.id != target {
+            setLanguage(Language.find(target))
+        }
     }
 
     var info: CatalogInfo { store?.info ?? CatalogInfo() }

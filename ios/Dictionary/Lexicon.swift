@@ -23,8 +23,14 @@ struct Language: Identifiable, Hashable {
         Language(id: "ja", name: "日漢字典", foreign: "日文", englishName: "Japanese", code: "Ja", sub: "日本語 · 中文", seal: "日", speech: "ja-JP"),
     ]
 
+    static let freeIDs: Set<String> = ["de", "fr", "es", "ko", "ja"]
+
     static func find(_ id: String) -> Language {
         all.first { $0.id == id } ?? all[0]
+    }
+
+    static func isFree(_ id: String) -> Bool {
+        freeIDs.contains(id)
     }
 
     var databaseName: String {

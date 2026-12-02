@@ -58,11 +58,22 @@ const SOURCE_EN = {
   "拉丁文維基詞典": "Latin Wiktionary",
 };
 
+const FREE_LANGS = new Set(["de", "fr", "es", "ko", "ja"]);
+const UNLOCK_PRICE = "€19.99";
+
+function isUnlocked() {
+  return Boolean(state.account?.unlocked);
+}
+
+function canUse(lang) {
+  return Boolean(LANGS[lang]) && (isUnlocked() || FREE_LANGS.has(lang));
+}
+
 function initialLang() {
   const fromUrl = new URLSearchParams(location.search).get("lang");
-  if (LANGS[fromUrl]) return fromUrl;
+  if (FREE_LANGS.has(fromUrl)) return fromUrl;
   const saved = localStorage.getItem("dict-lang");
-  return LANGS[saved] ? saved : "de";
+  return FREE_LANGS.has(saved) ? saved : "de";
 }
 
 function initialGloss() {
@@ -82,6 +93,7 @@ const state = {
   history: [],
   notes: {},
   meta: null,
+  account: null,
 };
 
 function englishUI() {
@@ -215,7 +227,11 @@ function applyChrome() {
   for (const button of document.querySelectorAll(".langs [data-lang]")) {
     const lang = LANGS[button.dataset.lang];
     if (lang) button.textContent = english ? lang.code : lang.seal;
+    const locked = !canUse(button.dataset.lang);
+    button.classList.toggle("is-locked", locked);
     button.setAttribute("aria-pressed", button.dataset.lang === state.lang ? "true" : "false");
+    if (locked) button.setAttribute("aria-label", t("永久買斷後可使用", "Included with the permanent unlock"));
+    else button.removeAttribute("aria-label");
   }
   const glossNames = { zh: t("漢", "Zh"), en: t("英", "En") };
   for (const button of document.querySelectorAll(".gloss-toggle [data-gloss]")) {
@@ -228,6 +244,12 @@ function applyChrome() {
   railEl?.setAttribute("aria-label", t("相關詞與筆記", "Related words and notes"));
   const saved = document.getElementById("saved-btn");
   if (saved) saved.textContent = savedLabel();
+  const accountBtn = document.getElementById("account-btn");
+  if (accountBtn) {
+    accountBtn.textContent = !state.account?.email
+      ? t("登入", "Sign in")
+      : state.account.unlocked ? t("已買斷", "Unlocked") : t("帳號", "Account");
+  }
   for (const button of document.querySelectorAll("#viewer [data-act='close-photo']")) {
     if (button.classList.contains("viewer-backdrop")) button.setAttribute("aria-label", t("關閉", "Close"));
     else button.textContent = t("關閉", "Close");
@@ -537,8 +559,14 @@ async function runSearch(query, { push = false, preferId = null } = {}) {
   let results;
   try {
     results = await api(withLang(`/api/search?q=${encodeURIComponent(query)}`));
-  } catch {
+  } catch (error) {
     if (token !== seq) return;
+    if (error.status === 402) {
+      state.offer = state.lang;
+      openPurchase();
+      showHome();
+      return;
+    }
     stageEl.innerHTML = `<div class="welcome"><h1 class="welcome-title">${t("無法查閱", "Lookup failed")}</h1><p class="lede">${t("詞庫沒有回應。請確認字典已啟動。", "The dictionary did not respond. Check that it is running.")}</p></div>`;
     return;
   }
@@ -1153,6 +1181,11 @@ function bind() {
   document.querySelector(".langs").addEventListener("click", (event) => {
     const button = event.target.closest("[data-lang]");
     if (!button) return;
+    if (!canUse(button.dataset.lang)) {
+      state.offer = button.dataset.lang;
+      openPurchase();
+      return;
+    }
     setLang(button.dataset.lang);
   });
   document.querySelector(".gloss-toggle").addEventListener("click", (event) => {
@@ -1160,6 +1193,8 @@ function bind() {
     if (!button) return;
     setGloss(button.dataset.gloss);
   });
+  document.getElementById("account-btn").addEventListener("click", () => openPurchase());
+  document.getElementById("purchase-form").addEventListener("submit", (event) => event.preventDefault());
   document.getElementById("saved-btn").addEventListener("click", () => {
     state.tab = state.tab === "saved" ? "search" : "saved";
     renderIndex({ resetScroll: true });
@@ -1226,6 +1261,26 @@ function bind() {
     }
     if (act === "close-photo") {
       closePhoto();
+      return;
+    }
+    if (act === "close-purchase") {
+      closePurchase();
+      return;
+    }
+    if (act === "register") {
+      accountAction("/api/register");
+      return;
+    }
+    if (act === "login") {
+      accountAction("/api/login");
+      return;
+    }
+    if (act === "logout") {
+      logoutAccount();
+      return;
+    }
+    if (act === "buy") {
+      buyUnlock();
     }
   });
   document.addEventListener("input", (event) => {
@@ -1239,12 +1294,20 @@ function bind() {
       input.select();
       return;
     }
-    if (event.key === "Escape") closePhoto();
+    if (event.key === "Escape") {
+      closePurchase();
+      closePhoto();
+    }
   });
   window.addEventListener("popstate", () => {
     urlDirty = location.search.length > 0;
     const params = new URLSearchParams(location.search);
-    const lang = LANGS[params.get("lang")] ? params.get("lang") : "de";
+    const requested = LANGS[params.get("lang")] ? params.get("lang") : "de";
+    if (!canUse(requested)) {
+      state.offer = requested;
+      openPurchase();
+    }
+    const lang = canUse(requested) ? requested : state.lang;
     const gloss = params.get("gloss") === "en" ? "en" : "zh";
     if (lang !== state.lang || gloss !== state.gloss) {
       captureNote();
@@ -1286,8 +1349,140 @@ async function refreshMeta() {
   }
 }
 
+function accountError(code) {
+  const messages = {
+    "bad-login": ["email 或密碼不正確。", "The email or password is incorrect."],
+    "email-taken": ["這個 email 已經註冊。", "This email is already registered."],
+    "weak-password": ["密碼至少 8 個字。", "Use at least 8 characters."],
+    "bad-email": ["請輸入有效的 email。", "Enter a valid email."],
+    "unauthorized": ["請先登入。", "Sign in first."],
+  };
+  const pair = messages[code] || ["帳號沒有回應。", "The account service did not respond."];
+  return t(pair[0], pair[1]);
+}
+
+function openPurchase() {
+  const panel = document.getElementById("purchase");
+  if (!panel) return;
+  const signedIn = Boolean(state.account?.email);
+  document.getElementById("purchase-kicker").textContent = t("一次買斷", "One-time purchase");
+  document.getElementById("purchase-title").textContent = state.account?.unlocked
+    ? t("已買斷", "Unlocked")
+    : t("永久買斷", "Unlock permanently");
+  const price = document.getElementById("purchase-price");
+  price.hidden = Boolean(state.account?.unlocked);
+  price.textContent = UNLOCK_PRICE;
+  document.getElementById("purchase-body").textContent = englishUI()
+    ? `German, French, Spanish, Korean, and Japanese stay free. One purchase of ${UNLOCK_PRICE} permanently unlocks Italian, Portuguese, Russian, Arabic, and Latin. Sign in on another computer or browser to use the unlock again.`
+    : `德文、法文、西班牙文、韓文、日文可以免費使用。一次買斷 ${UNLOCK_PRICE} 後，義大利文、葡萄牙文、俄文、阿拉伯文、拉丁文會永久開放。登入這個帳號後，換電腦、換瀏覽器或清掉資料也能繼續使用。`;
+  document.getElementById("purchase-form").hidden = signedIn;
+  document.getElementById("account-password").placeholder = t("密碼", "Password");
+  const signed = document.getElementById("purchase-signed");
+  signed.hidden = !signedIn;
+  signed.textContent = signedIn ? state.account.email : "";
+  document.querySelector("[data-act='register']").hidden = signedIn;
+  document.querySelector("[data-act='login']").hidden = signedIn;
+  document.querySelector("[data-act='buy']").hidden = !signedIn || state.account.unlocked;
+  document.querySelector("[data-act='logout']").hidden = !signedIn;
+  document.querySelector("[data-act='register']").textContent = t("註冊", "Register");
+  document.querySelector("[data-act='login']").textContent = t("登入", "Sign in");
+  document.querySelector("[data-act='buy']").textContent = t(`永久買斷 ${UNLOCK_PRICE}`, `Buy permanently ${UNLOCK_PRICE}`);
+  document.querySelector("[data-act='logout']").textContent = t("登出", "Sign out");
+  document.querySelector(".purchase-close").textContent = t("關閉", "Close");
+  panel.hidden = false;
+}
+
+function closePurchase() {
+  const panel = document.getElementById("purchase");
+  if (panel) panel.hidden = true;
+}
+
+async function postAccount(url, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(payload.error || "bad-json");
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
+}
+
+async function refreshAccount() {
+  try {
+    const account = await api("/api/account");
+    state.account = account.email ? account : null;
+  } catch {
+    state.account = null;
+  }
+  applyChrome();
+}
+
+function accountFields() {
+  return {
+    email: document.getElementById("account-email").value,
+    password: document.getElementById("account-password").value,
+  };
+}
+
+async function finishAccount(account, message) {
+  state.account = account.email ? account : null;
+  const offer = state.offer;
+  document.getElementById("account-password").value = "";
+  applyChrome();
+  if (message) toast(message);
+  if (state.account?.unlocked && canUse(offer)) {
+    closePurchase();
+    await setLang(offer);
+    return;
+  }
+  openPurchase();
+}
+
+async function accountAction(url) {
+  try {
+    const account = await postAccount(url, accountFields());
+    const message = account.unlocked
+      ? t("已登入，買斷狀態已找回。", "Signed in. The unlock is available.")
+      : t("已登入。", "Signed in.");
+    await finishAccount(account, message);
+  } catch (error) {
+    toast(accountError(error.message));
+  }
+}
+
+async function logoutAccount() {
+  try {
+    await postAccount("/api/logout");
+  } catch {
+    /* the local session is cleared below */
+  }
+  state.account = null;
+  document.getElementById("account-password").value = "";
+  applyChrome();
+  if (!canUse(state.lang)) {
+    state.offer = state.lang;
+    await setLang("de");
+  }
+  openPurchase();
+  toast(t("已登出。", "Signed out."));
+}
+
+async function buyUnlock() {
+  try {
+    const account = await postAccount("/api/purchase");
+    await finishAccount(account, t("已永久買斷，全部語言都可以使用。", "Unlocked permanently. Every language is available."));
+  } catch (error) {
+    toast(accountError(error.message));
+  }
+}
+
 async function setLang(lang) {
-  if (!LANGS[lang] || lang === state.lang) return;
+  if (!canUse(lang) || lang === state.lang) return;
   captureNote();
   state.lang = lang;
   state.meta = null;
@@ -1327,7 +1522,15 @@ async function init() {
   updateScriptButtons();
   bind();
   if (window.speechSynthesis) window.speechSynthesis.getVoices();
+  await refreshAccount();
   const params = new URLSearchParams(location.search);
+  const requested = params.get("lang") || localStorage.getItem("dict-lang");
+  if (canUse(requested) && requested !== state.lang) state.lang = requested;
+  applyChrome();
+  if (LANGS[requested] && !canUse(requested)) {
+    state.offer = requested;
+    openPurchase();
+  }
   if (params.get("id")) {
     try {
       const entry = await api(withLang(`/api/entry?id=${params.get("id")}`));
